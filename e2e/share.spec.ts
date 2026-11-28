@@ -144,6 +144,24 @@ test("replace, delete and decline; the student's text only changes on accept", a
   await expect(suggestions(page)).toHaveCount(1);
 });
 
+test("someone the desk is shared with copies the whole essay with one button, without pending suggestions", async ({ page, browser }) => {
+  await studentWith(page, "copy", "The cat sat.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("It purred.");
+  await waitSaved(page);
+  const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");
+  await mom.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openShared(mom, "Shared essay");
+  await selectWords(mom, "cat");
+  await mom.keyboard.type("dog");
+  await expect(suggestions(page)).toHaveCount(1);
+
+  await mom.getByRole("button", { name: "Copy essay" }).click();
+  await expect(mom.getByTestId("copy-essay")).toHaveText("Copied");
+  await expect(mom.getByRole("status").filter({ hasText: "The essay is copied." })).toBeAttached();
+  expect(await mom.evaluate(() => navigator.clipboard.readText())).toBe("The cat sat.\nIt purred.");
+});
+
 test("anyone can reply under a suggestion without deciding on it, and the suggester hears about it", async ({ page, browser }) => {
   await studentWith(page, "replies", "The cat sat.");
   const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");

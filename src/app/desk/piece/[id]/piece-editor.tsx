@@ -61,6 +61,62 @@ function textOf(editor: Editor): string {
   return editor.getText({ blockSeparator: "\n" });
 }
 
+/**
+ * Copy the whole essay in one go, as it reads now (without anyone's pending suggestions): plain
+ * text, a paragraph a line, and its formatting too where the paste keeps it (a doc, an email).
+ */
+function CopyEssay({ editor, empty }: { editor: Editor; empty: boolean }) {
+  const [said, setSaid] = useState<"" | "copied" | "failed">("");
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(""), 3000);
+    return () => clearTimeout(t);
+  }, [said]);
+  const copy = async () => {
+    const text = textOf(editor);
+    try {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/plain": new Blob([text], { type: "text/plain" }),
+            "text/html": new Blob([editor.getHTML()], { type: "text/html" }),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
+      setSaid("copied");
+    } catch {
+      // No clipboard access (an older browser, or permission refused): the old way.
+      const box = document.createElement("textarea");
+      box.value = text;
+      box.setAttribute("readonly", "");
+      box.style.position = "fixed";
+      box.style.opacity = "0";
+      document.body.appendChild(box);
+      box.select();
+      const ok = document.execCommand("copy");
+      box.remove();
+      setSaid(ok ? "copied" : "failed");
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn px-2 py-0.5 text-xs" disabled={empty} onClick={() => void copy()} data-testid="copy-essay">
+        {said === "copied" ? "Copied" : "Copy essay"}
+      </button>
+      <span className="sr-only" role="status">
+        {said === "copied" ? "The essay is copied." : said === "failed" ? "Couldn't copy the essay. Select it and copy instead." : ""}
+      </span>
+      {said === "failed" && (
+        <span className="text-xs text-danger" aria-hidden>
+          Couldn&apos;t copy
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Debounced writes of a piece's own fields (never the essay text). */
 function useMetaSaver(pieceId: string) {
   const pending = useRef<Record<string, unknown>>({});
@@ -646,8 +702,11 @@ export function PieceEditor({
               : `${countWords(text)} words · ${countChars(text)} characters`}
             {limit.over && ` (${limit.used - limit.limit!} over)`}
           </span>
-          <span data-testid="sync-status" className={status === "offline" ? "text-warn" : "text-muted"}>
-            {editorMode === "owner" ? STATUS_TEXT[status] : status === "loading" ? STATUS_TEXT.loading : "Live"}
+          <span className="flex items-center gap-3">
+            {editor && <CopyEssay editor={editor} empty={!text.trim()} />}
+            <span data-testid="sync-status" className={status === "offline" ? "text-warn" : "text-muted"}>
+              {editorMode === "owner" ? STATUS_TEXT[status] : status === "loading" ? STATUS_TEXT.loading : "Live"}
+            </span>
           </span>
         </div>
         {limit.fraction !== null && (
