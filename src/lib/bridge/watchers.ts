@@ -95,6 +95,7 @@ const DOING: Record<string, (piece: string) => string> = {
   create_piece: () => "adding a piece",
   update_piece: (p) => (p ? `updating “${p}”` : "updating a piece"),
   delete_piece: () => "removing a piece",
+  order_pieces: () => "putting your pieces in order",
   set_up_colleges: () => "setting up your colleges",
   update_college: () => "updating a college",
   delete_college: () => "removing a college",

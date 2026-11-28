@@ -1,4 +1,5 @@
 import { collegeSubmitted, daysUntil, labelOf, PIECE_STATUSES, type PieceStatus } from "@/lib/domain/colleges";
+import { orderPieces } from "@/lib/domain/piece-order";
 
 /*
  * The board's lanes are derived, never edited as cards: one lane per college, and one for each
@@ -86,15 +87,6 @@ export function pieceDue(piece: ProgressPiece, college: ProgressCollege | null |
   return piece.due ?? college?.deadline ?? null;
 }
 
-/** A college's pieces in the order the student set, then oldest first. */
-export function comparePieces(a: ProgressPiece, b: ProgressPiece): number {
-  const s = (a.sort ?? 0) - (b.sort ?? 0);
-  if (s !== 0) return s;
-  const ca = a.created_at ?? "";
-  const cb = b.created_at ?? "";
-  return ca < cb ? -1 : ca > cb ? 1 : 0;
-}
-
 /** 0 = deadline still ahead, 1 = passed, 2 = no date. */
 function dueBucket(due: string | null, today: string): number {
   if (!due) return 2;
@@ -140,7 +132,7 @@ export function buildLanes(colleges: ProgressCollege[], pieces: ProgressPiece[],
     }
   }
   const lanes: Lane[] = colleges.map((c) => {
-    const sorted = [...(byCollege.get(c.id) ?? [])].sort(comparePieces);
+    const sorted = orderPieces(byCollege.get(c.id) ?? []);
     const submitted = isSubmitted(c, sorted);
     return {
       key: c.id,

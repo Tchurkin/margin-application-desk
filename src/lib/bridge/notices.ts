@@ -31,7 +31,8 @@ export function noticeFor(
   const on = (href: string) => path === href || path.startsWith(`${href}/`);
   switch (r.kind) {
     case "ask":
-    case "polish": {
+    case "polish":
+    case "suggest": {
       if (!r.piece_id) return null;
       const href = `/desk/piece/${r.piece_id}`;
       if (on(href)) return null;
@@ -43,7 +44,9 @@ export function noticeFor(
         text:
           r.kind === "polish"
             ? `${who}'s rewrites${what} are ready.`
-            : // A question from someone the desk is shared with, in the essay's shared chat.
+            : r.kind === "suggest"
+              ? `${who}'s suggestions${what} are ready.`
+              : // A question from someone the desk is shared with, in the essay's shared chat.
               `${who} answered ${r.asked_by?.trim() ? `${r.asked_by.trim()}'s` : "your"} question${what}.`,
       };
     }

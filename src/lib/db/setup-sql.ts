@@ -57,6 +57,9 @@ export const PROBES: Record<string, string> = {
   "20261029000000": fn("rate_on_shared_desk"),
   // Nothing tells it apart (it remakes what 20261007 should have made), so it runs once anywhere.
   "20261030000000": "false",
+  "20261101000000": fn("connector_order_pieces"),
+  "20261102000000": `coalesce(position('suggest' in pg_get_constraintdef((select c.oid from pg_constraint c where c.conname = 'desk_requests_kind_check' and c.conrelid = to_regclass('public.desk_requests')))) > 0, false)`,
+  "20261031000000": `exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pieces' and column_name = 'created_at' and column_default like '%clock_timestamp%')`,
   "20261027000000": `coalesce(position('2000' in pg_get_constraintdef((select c.oid from pg_constraint c where c.conname = 'pieces_rating_reason_check' and c.conrelid = to_regclass('public.pieces')))) > 0, false)`,
 };
 

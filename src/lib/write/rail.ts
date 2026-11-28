@@ -4,6 +4,7 @@
  */
 
 import { collegeSubmitted, type PieceStatus } from "@/lib/domain/colleges";
+import { orderPieces } from "@/lib/domain/piece-order";
 
 export interface RailCollege {
   id: string;
@@ -29,6 +30,11 @@ export interface RailPiece {
   rating?: number | null;
   rating_stale?: boolean;
   rating_ai?: string;
+  /** When it was rated, to tell a new rating from one already seen. */
+  rated_at?: string | null;
+  /** For the desk's order (src/lib/domain/piece-order.ts). */
+  sort?: number;
+  created_at?: string;
 }
 
 export interface RailGroup {
@@ -111,7 +117,7 @@ export function railOrder(colleges: RailCollege[], pieces: RailPiece[], today: s
       key,
       college,
       name,
-      pieces: withVersionsAfter(list),
+      pieces: withVersionsAfter(orderPieces(list)),
       done,
       total: list.length,
       due: groupDue(list, college?.deadline ?? null, today),

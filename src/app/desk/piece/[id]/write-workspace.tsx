@@ -15,6 +15,7 @@ import { byPiece, deskPresence, type Here } from "@/lib/sync/desk-presence";
 import type { RailGroup, RailPiece } from "@/lib/write/rail";
 import type { Waiting } from "@/lib/data/waiting";
 import { useLiveWaiting } from "@/components/waiting-badges";
+import { useLiveRatings, useRatingSeen } from "@/components/write/live-ratings";
 import { deletePiece } from "../../actions";
 
 const FILES: ToolDef = { id: "files", label: "Files", hint: "Colleges and pieces", icon: <FilesIcon /> };
@@ -79,13 +80,21 @@ export function WriteWorkspace({
   // What waits on every piece, kept current as suggestions and comments come and go.
   const pieceIds = useMemo(() => workspace.groups.flatMap((g) => g.pieces.map((p) => p.id)), [workspace.groups]);
   const waiting = useLiveWaiting(workspace.waiting, pieceIds, deskId);
+  // Every piece's rating, kept current; one the student hasn't seen yet shows as new until opened.
+  const ratings = useLiveRatings(workspace.groups, deskId);
+  const { isNew, markSeen } = useRatingSeen(deskId);
+  const ratedAtHere = ratings[pieceId]?.rated_at ?? null;
+  useEffect(() => markSeen(pieceId, ratedAtHere), [markSeen, pieceId, ratedAtHere]);
+  const freshRating = (id: string) => id !== pieceId && isNew(id, ratings[id]);
+  const anyFresh = pieceIds.some(freshRating);
+  const tools = useMemo(() => TOOLS.map((t) => (t.id === "files" ? { ...t, badge: anyFresh } : t)), [anyFresh]);
   const pieceHref = (id: string) => `${workspace.base}/piece/${id}`;
   // A college with no pieces yet opens its page, which only the student has.
   const collegeHref = owner ? (id: string) => `/desk/college/${id}` : undefined;
 
   return (
     <Workspace
-      tools={TOOLS}
+      tools={tools}
       title={(t) => (t === "files" ? "Colleges" : t === "ask" ? `Asking about ${title}` : "History")}
       renderPanel={(t) =>
         t === "files" ? (
@@ -97,6 +106,8 @@ export function WriteWorkspace({
             live={{ count: countNow, status, waiting: waitingNow, rating: ratingNow }}
             waiting={waiting}
             people={people}
+            ratings={ratings}
+            freshRating={freshRating}
           />
         ) : t === "ask" && !owner ? (
           <div className="p-3">

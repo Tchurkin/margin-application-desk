@@ -11,6 +11,8 @@ export interface ToolDef {
   /** Tooltip, with the shortcut if there is one. */
   hint: string;
   icon: ReactNode;
+  /** A red dot on the button: something new inside (a rating in Files). */
+  badge?: boolean;
 }
 
 /** Arrow keys move between the buttons of a toolbar. */
@@ -158,12 +160,12 @@ export function Workspace({
             <button
               key={t.id}
               type="button"
-              aria-label={t.label}
+              aria-label={t.badge && !active ? `${t.label}, something new` : t.label}
               aria-pressed={active}
               aria-controls={active ? "side-panel" : undefined}
               title={t.hint}
               onClick={() => pick(t.id)}
-              className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm lg:h-9 lg:w-9 lg:justify-center lg:p-0 ${
+              className={`relative flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm lg:h-9 lg:w-9 lg:justify-center lg:p-0 ${
                 active ? "bg-accent-soft text-accent" : "text-muted hover:bg-bg hover:text-ink"
               }`}
             >
@@ -171,6 +173,9 @@ export function Workspace({
               <span className="lg:sr-only" aria-hidden>
                 {t.label}
               </span>
+              {t.badge && !active && (
+                <span aria-hidden data-testid="tool-badge" className="absolute top-1 right-1 size-2 rounded-full bg-danger ring-2 ring-panel" />
+              )}
             </button>
           );
         })}

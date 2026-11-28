@@ -32,6 +32,21 @@ describe("renderRequestList", () => {
     expect(t).toContain("Sent: 2026-09-23 14:02 UTC");
   });
 
+  it("asks for suggestions in the essay, to a highlighted passage or the whole piece", () => {
+    const passage = renderRequestList([row("s1", { kind: "suggest", prompt: "Tighten it.", selection: "My robot sorted cans." })]);
+    expect(passage).toContain("suggested edits to a piece [request_id: s1] (kind: suggest)");
+    expect(passage).toContain('"""\nMy robot sorted cans.\n"""');
+    expect(passage).toContain(`suggest_edits (piece_id ${PIECE})`);
+    expect(passage).toContain("Change only words inside the highlighted passage.");
+    expect(passage).toContain("answer_request with request_id s1");
+    expect(passage).not.toContain("<option>");
+
+    const whole = renderRequest(row("s2", { kind: "suggest", prompt: "" }), { answer: "reply" });
+    expect(whole).toContain("(nothing typed: suggest edits that make it better)");
+    expect(whole).toContain("Work through the whole piece");
+    expect(whole).toContain("don't call answer_request");
+  });
+
   it("asks for versions of a highlighted passage, each between option tags", () => {
     const t = renderRequestList([row("p1", { kind: "polish", prompt: "", selection: "My robot sorted cans." })]);
     expect(t).toContain("rewrites of a highlighted passage [request_id: p1] (kind: polish)");

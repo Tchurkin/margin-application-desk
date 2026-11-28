@@ -11,6 +11,7 @@ import { NO_WAITING as NONE, waitingLabel, type Waiting } from "@/lib/data/waiti
 import { AiTag, RATING_BG } from "@/components/board/ratings";
 import { ratingBand, ratingPhrase } from "@/lib/progress/rating";
 import { usePref, writePref } from "./hooks";
+import type { LiveRating } from "./live-ratings";
 import { ChevronIcon, FilesIcon } from "./icons";
 
 const DOT: Record<PieceStatus, string> = {
@@ -21,18 +22,31 @@ const DOT: Record<PieceStatus, string> = {
   submitted: "bg-done",
 };
 
-/** A rated piece's rating, in its band's color; faded once the piece is edited since. */
-function RatingChip({ piece }: { piece: RailPiece }) {
+/** A red dot: something new the student hasn't looked at yet. */
+export function NewDot({ className = "" }: { className?: string }) {
+  return <span aria-hidden data-testid="new-dot" className={`block size-2 rounded-full bg-danger ring-2 ring-panel ${className}`} />;
+}
+
+/**
+ * A rated piece's rating, in its band's color; faded once the piece is edited since. A rating the
+ * student hasn't seen yet has a red dot until they open the piece.
+ */
+function RatingChip({ piece, fresh }: { piece: RailPiece; fresh: boolean }) {
   const band = ratingBand(piece);
   if (!band) return null;
   return (
     <span
       aria-hidden
-      title={`Rated ${piece.rating}${piece.rating_stale ? ", edited since" : ""}`}
+      title={`${fresh ? "New rating: " : "Rated "}${piece.rating}${piece.rating_stale ? ", edited since" : ""}`}
       data-testid="rail-rating"
-      className={`shrink-0 rounded px-1 font-mono text-[11px] leading-4 font-semibold text-bg ${RATING_BG[band]} ${piece.rating_stale ? "opacity-40" : ""}`}
+      className="relative shrink-0"
     >
-      {piece.rating}
+      <span
+        className={`block rounded px-1 font-mono text-[11px] leading-4 font-semibold text-bg ${RATING_BG[band]} ${piece.rating_stale ? "opacity-40" : ""}`}
+      >
+        {piece.rating}
+      </span>
+      {fresh && <NewDot className="absolute -top-1 -right-1" />}
     </span>
   );
 }
@@ -94,6 +108,8 @@ export function CollegeRail({
   live,
   people,
   waiting,
+  ratings,
+  freshRating,
 }: {
   groups: RailGroup[];
   currentId: string;
@@ -106,6 +122,10 @@ export function CollegeRail({
   people?: Map<string, Face[]>;
   /** Suggestions and comments waiting on each piece, as the page loaded. */
   waiting?: Record<string, Waiting>;
+  /** Every piece's rating, kept current (otherwise as the page loaded). */
+  ratings?: Record<string, LiveRating>;
+  /** Whether a piece's rating is new to the student. */
+  freshRating?: (id: string) => boolean;
 }) {
   // The open piece's come from the editor, live; the others' from when the page loaded.
   const waitingOn = (id: string): Waiting => (id === currentId && live.waiting ? live.waiting : (waiting?.[id] ?? NONE));
@@ -246,7 +266,15 @@ export function CollegeRail({
     const here = p.id === currentId;
     const status = here ? live.status : p.status;
     // The open piece's rating as its Rating panel has it: a new one shows here at once.
-    const rated = here && live.rating ? { ...p, rating: live.rating.rating, rating_stale: live.rating.rating_stale, rating_ai: live.rating.rating_ai } : p;
+    // The others' as they come in.
+    const other = ratings?.[p.id];
+    const rated =
+      here && live.rating
+        ? { ...p, rating: live.rating.rating, rating_stale: live.rating.rating_stale, rating_ai: live.rating.rating_ai }
+        : other
+          ? { ...p, ...other }
+          : p;
+    const fresh = !here && !!freshRating?.(p.id) && !!ratingBand(rated);
     const count = here ? live.count : countLabel({ words: p.word_count, kind: p.limit_kind, limit: p.limit_value });
     const isVersion = !!p.variant_of && g.pieces.some((o) => o.id === p.variant_of);
     const indent = level === 1 ? (isVersion ? "pl-8" : "pl-3") : isVersion ? "pl-10" : "pl-7";
@@ -257,7 +285,7 @@ export function CollegeRail({
         key={p.id}
         role="treeitem"
         aria-level={level}
-        aria-label={`${p.title}, ${labelOf(PIECE_STATUSES, status)}, ${count}${waitingLabel(w)}${ratingPhrase(rated, false).replace(" · ", ", ")}${on.length ? `, ${hereLabel(on)}` : ""}`}
+        aria-label={`${p.title}, ${labelOf(PIECE_STATUSES, status)}, ${count}${waitingLabel(w)}${ratingPhrase(rated, false).replace(" · ", ", ")}${fresh ? ", new rating" : ""}${on.length ? `, ${hereLabel(on)}` : ""}`}
         aria-current={here ? "page" : undefined}
         data-rail-key={p.id}
         tabIndex={focusable === p.id ? 0 : -1}
@@ -283,7 +311,7 @@ export function CollegeRail({
         <span className={`min-w-0 flex-1 truncate ${level === 1 ? "font-medium" : ""}`}>{p.title}</span>
         <WaitingBadges w={w} />
         <Faces people={on} />
-        <RatingChip piece={rated} />
+        <RatingChip piece={rated} fresh={fresh} />
         {ratingBand(rated) && rated.rating_ai && <AiTag />}
         <span className="shrink-0 font-mono text-xs text-muted">{count}</span>
       </li>
@@ -301,12 +329,14 @@ export function CollegeRail({
         const folded = !open ? g.pieces.map((p) => waitingOn(p.id)).reduce((a, b) => ({ suggestions: a.suggestions + b.suggestions, comments: a.comments + b.comments }), NONE) : NONE;
         // Folded, a college shows everyone on its pieces, each person once.
         const inside = open ? [] : [...new Map(g.pieces.flatMap((p) => people?.get(p.id) ?? []).map((f) => [f.user, f] as const)).values()];
+        // Folded, a college shows a red dot when one of its pieces has a new rating.
+        const freshInside = !open && !!freshRating && g.pieces.some((p) => p.id !== currentId && freshRating(p.id));
         return (
           <li
             key={g.key}
             role="treeitem"
             aria-level={1}
-            aria-label={`${g.name}, ${meta}${waitingLabel(folded)}${inside.length ? `, ${hereLabel(inside)}` : ""}`}
+            aria-label={`${g.name}, ${meta}${waitingLabel(folded)}${freshInside ? ", new rating" : ""}${inside.length ? `, ${hereLabel(inside)}` : ""}`}
             aria-expanded={g.total ? open : undefined}
             data-rail-key={g.key}
             tabIndex={focusable === g.key ? 0 : -1}
@@ -345,6 +375,7 @@ export function CollegeRail({
                   <span className="min-w-0 flex-1 truncate font-semibold">{g.name}</span>
                   <WaitingBadges w={folded} />
                   <Faces people={inside} />
+                  {freshInside && <NewDot className="ring-0" />}
                 </span>
                 <span className="block truncate text-xs text-muted">{meta}</span>
                 {g.total > 0 && (

@@ -187,6 +187,28 @@ export function registerManageTools(server: McpServer, token: string) {
   );
 
   server.registerTool(
+    "order_pieces",
+    {
+      title: "Put a college's pieces in order",
+      description:
+        "Put one college's pieces in this order (piece ids from list_my_desk), as the student sees them in the tabs, the Files list and the board. List every piece of the college; any left out go after these, and pieces added later go at the end. Leave out college_id to order the independent pieces (not tied to a college). Numbered or lettered pieces (PIQ A to D, Short answer 1 to 3) already go in order by themselves; use this when the student wants another order, or the titles don't say it.",
+      inputSchema: z.object({
+        college_id: z.string().uuid().optional().describe("The college whose pieces these are; leave out for the independent pieces."),
+        piece_ids: z.array(z.string().uuid()).min(1).max(100).describe("The pieces, first to last."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async ({ college_id, piece_ids }) => {
+      try {
+        await rpc("connector_order_pieces", { token, college: college_id ?? null, ids: piece_ids });
+        return text("Pieces reordered. The student sees the new order the next time the page loads (the board at once).");
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
     "update_my_profile",
     {
       title: "Update the student's profile",

@@ -887,6 +887,8 @@ export function suggestPlugin(opts: SuggestOptions): Plugin {
           else if (event.key === "Home" && plain && !event.shiftKey) editOwn(view, opts, { type: "to", at: "start" });
           else if (event.key === "End" && plain && !event.shiftKey) editOwn(view, opts, { type: "to", at: "end" });
           else if (event.key === "Escape") setEditing(view, null);
+          // Copy, and paste into the suggestion (the paste arrives as a paste event, below).
+          else if (mod && !event.altKey && ["c", "v"].includes(event.key.toLowerCase())) return false;
           // Typing (it arrives as text, which goes into the suggestion) and keys that only set up typing.
           else if ((event.key.length === 1 && !mod) || ["Shift", "Control", "Meta", "Alt", "Dead", "Process", "Unidentified", "CapsLock"].includes(event.key)) return false;
           else {
@@ -934,6 +936,8 @@ export function suggestPlugin(opts: SuggestOptions): Plugin {
           suggestText(view, opts, from, to, "\n");
           return true;
         }
+        // Cut and paste go to the browser, which sends them back as cut and paste events (below).
+        if (isClipboard(event, mod)) return false;
         // Formatting shortcuts would change the text.
         if (mod && !isNavigation(event, mod)) return true;
         return false;
@@ -943,6 +947,12 @@ export function suggestPlugin(opts: SuggestOptions): Plugin {
         beforeinput(view, event) {
           if (opts.mode === "owner") return false;
           const e = event as InputEvent;
+          if (e.inputType.startsWith("delete") && e.inputType !== "deleteByCut") {
+            // Deleting without a key the editor saw (the menu's Delete, a phone's keyboard).
+            e.preventDefault();
+            if (suggesting) suggestDeleteInput(view, opts, e);
+            return true;
+          }
           if (e.inputType !== "insertText" && e.inputType !== "insertReplacementText") return false;
           e.preventDefault();
           if (!suggesting) return true;
@@ -979,17 +989,49 @@ export function suggestPlugin(opts: SuggestOptions): Plugin {
           if (editingOf(view.state)) setEditing(view, null);
           return false;
         },
+        // Cut: the editor copies the selection as usual (its removal never reaches the text),
+        // and the removal becomes a suggested deletion.
+        cut(view) {
+          if (!suggesting) return false;
+          if (editingOf(view.state)) setEditing(view, null);
+          syncSelection(view);
+          const { from, to } = view.state.selection;
+          if (from === to) return false;
+          queueMicrotask(() => {
+            if (!view.isDestroyed) suggestDelete(view, opts, from, to, from);
+          });
+          return false;
+        },
       },
-      handlePaste(view, _event, slice) {
+      handlePaste(view, event, slice) {
         if (opts.mode === "owner") return false;
         if (!suggesting) return true;
-        const text = slice.content.textBetween(0, slice.content.size, "\n");
+        // A suggestion is plain text: the clipboard's own (read from a page's HTML instead, the
+        // spaces at its ends are lost), else what the editor made of it.
+        const plain = event.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
+        const text = plain || slice.content.textBetween(0, slice.content.size, "\n");
         if (text && editingOf(view.state)) return editOwn(view, opts, { type: "text", text }), true;
+        // Where the browser's selection is (a menu paste comes with no key that would have synced it).
+        syncSelection(view);
         const { from, to } = view.state.selection;
         if (text) suggestText(view, opts, from, to, text);
         return true;
       },
-      handleDrop: () => opts.mode !== "owner",
+      handleDrop(view, event, slice, moved) {
+        if (opts.mode === "owner") return false;
+        if (!suggesting) return true;
+        const text = slice.content.textBetween(0, slice.content.size, "\n");
+        const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (!text || !hit) return true;
+        const at = clampToText(view.state.doc, hit.pos);
+        const { from, to } = view.state.selection;
+        // Dragged from the essay itself: a move, unless dropped back where it came from.
+        if (moved && !view.state.selection.empty && at >= from && at <= to) return true;
+        if (editingOf(view.state)) setEditing(view, null);
+        suggestText(view, opts, at, at, text);
+        if (moved && from < to) suggestDelete(view, opts, from, to, at);
+        return true;
+      },
       handleClickOn(view, _pos, _node, _nodePos, event) {
         const el = (event.target as HTMLElement | null)?.closest?.("[data-sugg]") as HTMLElement | null;
         if (!el?.dataset.sugg) {
@@ -1003,6 +1045,32 @@ export function suggestPlugin(opts: SuggestOptions): Plugin {
       },
     },
   });
+}
+
+/** Cut or paste (plain or as plain text): Ctrl/Cmd+X, Ctrl/Cmd+V, Ctrl/Cmd+Shift+V. */
+function isClipboard(e: KeyboardEvent, mod: boolean) {
+  return mod && !e.altKey && ["x", "v"].includes(e.key.toLowerCase());
+}
+
+/** A delete the editor didn't see as a key: what the browser says it would remove, as a suggestion. */
+function suggestDeleteInput(view: EditorView, opts: SuggestOptions, e: InputEvent) {
+  if (editingOf(view.state)) {
+    editOwn(view, opts, { type: e.inputType.includes("Forward") ? "delete" : "backspace" });
+    return;
+  }
+  const range = e.getTargetRanges?.()[0];
+  if (range && !range.collapsed) {
+    try {
+      const a = view.posAtDOM(range.startContainer, range.startOffset);
+      const b = view.posAtDOM(range.endContainer, range.endOffset);
+      if (b > a) return suggestDelete(view, opts, a, b, a);
+    } catch {
+      // Not in the essay's text: go by the selection.
+    }
+  }
+  syncSelection(view);
+  if (e.inputType.includes("Forward")) suggestForwardDelete(view, opts);
+  else suggestBackspace(view, opts);
 }
 
 function isNavigation(e: KeyboardEvent, mod: boolean) {

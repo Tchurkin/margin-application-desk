@@ -48,6 +48,7 @@ export const MESSAGE_MAX = 20_000;
 export const WHAT: Record<RequestKind, string> = {
   ask: "a question about a piece",
   polish: "rewrites of a highlighted passage",
+  suggest: "suggested edits to a piece",
   odds: "admission odds for every college",
   interview: "the next question in the student's profile interview",
   chat: "a message from the student",
@@ -185,6 +186,32 @@ function polishSteps(r: PendingRequest, o: ListingOptions): string[] {
   return lines;
 }
 
+function suggestSteps(r: PendingRequest, o: ListingOptions): string[] {
+  const lines = [pieceLine(r), `Sent: ${sentAt(r.created_at)}`];
+  const passage = r.selection.trim();
+  if (passage) lines.push("The student highlighted this passage, so suggest changes to it and nothing else:", ...fenced(r.selection));
+  if (r.piece_id)
+    lines.push(
+      "The people the student shares their desk with (parents, mentors) may read this reply: keep private details from the profile " +
+        "(grades, scores, family, money) out of it unless the request needs them.",
+    );
+  lines.push(`What they asked: ${cut(r.prompt.trim() || "(nothing typed: suggest edits that make it better)", PROMPT_MAX, "note cut")}`);
+  const read = pieceIncluded(r, o)
+    ? "The whole piece, with its prompt, limit, the student's profile and their desk, is included below."
+    : `First call read_piece with piece_id ${r.piece_id}.`;
+  lines.push(
+    `To do: ${read} Put your changes on the essay as suggestions with suggest_edits (piece_id ${r.piece_id}): ` +
+      "each one a specific change to the exact words (a replacement, an addition or a cut) with a short reason; the student accepts or declines each in their essay. " +
+      (passage ? "Change only words inside the highlighted passage. " : "Work through the whole piece, on what they asked for. ") +
+      "Keep the student's voice, add no facts they haven't given you, and keep the piece within its limit. " +
+      "For feedback that isn't a specific change, use comment_on_piece. Don't answer with versions in tags: the suggestions are the answer. " +
+      closeWith(r, o, "one or two lines on what you suggested and why (the suggestions themselves show in the essay)"),
+    "If the piece's college doesn't allow AI help with drafting (the piece says so), suggest no new wording: leave comments with questions and accuracy checks (comment_on_piece) instead, and say why. " +
+      "If you may only advise on this desk (list_my_desk says so), change nothing: write the edits out in your answer, and say they can allow suggestions in Settings.",
+  );
+  return lines;
+}
+
 function oddsSteps(r: PendingRequest, o: ListingOptions): string[] {
   const lines = [`Sent: ${sentAt(r.created_at)}`];
   if (r.prompt.trim()) lines.push(`What the student said: ${cut(r.prompt.trim(), PROMPT_MAX, "note cut")}`);
@@ -310,6 +337,7 @@ function rateSteps(r: PendingRequest, o: ListingOptions): string[] {
 const STEPS: Record<RequestKind, (r: PendingRequest, o: ListingOptions) => string[]> = {
   ask: askSteps,
   polish: polishSteps,
+  suggest: suggestSteps,
   odds: oddsSteps,
   interview: interviewSteps,
   chat: chatSteps,
@@ -326,7 +354,7 @@ export function renderRequest(r: PendingRequest, o: ListingOptions = {}, n?: num
 export function renderRequestList(rows: PendingRequest[], o: ListingOptions = {}): string {
   if (!rows.length) {
     return (
-      "Nothing is waiting from the desk right now. The student sends questions and polish requests from the Ask panel beside a piece, " +
+      "Nothing is waiting from the desk right now. The student sends questions, polish requests and requests for suggestions from the Ask panel beside a piece, " +
       "odds requests from the Strategy page, rating requests from the board, interview answers and transcripts from the Profile page, and messages from the Counselor page; " +
       "if they just sent one, it may take a moment to arrive."
     );

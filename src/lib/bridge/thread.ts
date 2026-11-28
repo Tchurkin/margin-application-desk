@@ -6,7 +6,7 @@ import type { DeskRequest, RequestKind } from "./requests";
  */
 
 /** Kinds shown beside a piece. Odds requests belong to the Strategy page, interviews to Profile. */
-export const THREAD_KINDS: RequestKind[] = ["ask", "polish"];
+export const THREAD_KINDS: RequestKind[] = ["ask", "polish", "suggest"];
 
 /** The Profile page's interview: on the desk, not on a piece. */
 export const INTERVIEW_KINDS: RequestKind[] = ["interview"];

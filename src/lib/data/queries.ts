@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { College, PieceSummary } from "@/lib/domain/colleges";
+import { orderPieces } from "@/lib/domain/piece-order";
 
 export const COLLEGE_COLS =
   "id, name, app_system, round, deadline, materials_deadline, ai_policy, needs_letters, research";
@@ -8,7 +9,7 @@ export const PIECE_SUMMARY_COLS = "id, college_id, title, status, word_count, li
 /** Piece columns added by migration 20260928 (per-piece due date, alternate versions). */
 const PIECE_NEW_COLS = ", due, variant_of";
 /** Added by migration 20261025: the counselor's rating, for the Files list. */
-const RATING_COLS = ", rating, rating_stale";
+const RATING_COLS = ", rating, rating_stale, rated_at";
 /** Added by migration 20261028: whether the counselor found it sounds AI-written. */
 const RATING_AI_COL = ", rating_ai";
 
@@ -45,7 +46,7 @@ export type PieceRow = PieceSummary & {
 /** Postgres "undefined column": the database is a migration behind the code. */
 const missingColumn = (e: { code?: string } | null) => e?.code === "42703" || e?.code === "PGRST204";
 
-/** All of a desk's colleges and pieces (summaries, no document text). */
+/** All of a desk's colleges and pieces (summaries, no document text), pieces in desk order. */
 export async function loadDesk(supabase: SupabaseClient, deskId: string) {
   const piecesQuery = (cols: string) =>
     supabase.from("pieces").select(cols).eq("desk_id", deskId).order("sort").order("created_at");
@@ -60,7 +61,7 @@ export async function loadDesk(supabase: SupabaseClient, deskId: string) {
   if (missingColumn(pieces.error)) pieces = await piecesQuery(PIECE_SUMMARY_COLS);
   if (colleges.error) throw colleges.error;
   if (pieces.error) throw pieces.error;
-  return { colleges: colleges.data as CollegeRow[], pieces: pieces.data as unknown as PieceRow[] };
+  return { colleges: colleges.data as CollegeRow[], pieces: orderPieces(pieces.data as unknown as PieceRow[]) };
 }
 
 /** The date a piece is due: its own, else its college's deadline. */

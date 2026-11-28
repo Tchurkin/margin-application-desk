@@ -104,6 +104,7 @@ class Context {
     const needs: Partial<Record<RequestKind, () => Promise<{ key: string; text: string | null }>>> = {
       ask: async () => ({ key: `piece:${r.piece_id}`, text: r.piece_id ? await this.piece(r.piece_id) : null }),
       polish: async () => ({ key: `piece:${r.piece_id}`, text: r.piece_id ? await this.piece(r.piece_id) : null }),
+      suggest: async () => ({ key: `piece:${r.piece_id}`, text: r.piece_id ? await this.piece(r.piece_id) : null }),
       odds: async () => ({ key: "strategy", text: await this.strategyText() }),
       interview: async () => ({ key: "profile", text: await this.profileText() }),
       transcript: async () => ({ key: "profile", text: await this.profileText() }),

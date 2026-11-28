@@ -8,6 +8,7 @@ import { FormattedTextarea } from "@/components/formatted-textarea";
 import { StatusPill } from "@/components/status-pill";
 import { PIECE_SUMMARY_COLS, todayISO, type CollegeRow, type PieceRow } from "@/lib/data/queries";
 import { collegeSubmitted, APP_SYSTEMS, labelOf, ROUNDS } from "@/lib/domain/colleges";
+import { orderPieces } from "@/lib/domain/piece-order";
 import { matchCollege } from "@/lib/strategy/catalog";
 import { requireDesk } from "@/lib/supabase/server";
 import { addPiece, deleteCollege, updateCollege } from "../../actions";
@@ -21,7 +22,7 @@ export default async function CollegePage(props: PageProps<"/desk/college/[id]">
     supabase.from("pieces").select(PIECE_SUMMARY_COLS).eq("college_id", id).order("sort").order("created_at"),
   ]);
   if (!college) notFound();
-  const list = (pieces ?? []) as PieceRow[];
+  const list = orderPieces((pieces ?? []) as PieceRow[]);
   const submitted = collegeSubmitted(college, list);
 
   return (

@@ -25,12 +25,15 @@ import { AnswerText } from "./answer-text";
 import { ModelPicker, useModelChoice } from "./model-picker";
 import { PendingAnswer } from "./pending-answer";
 import { useConnectors, WatchStatus } from "./watch-status";
+import { usePref, writePref } from "@/components/write/hooks";
 
 /**
  * The Ask panel: questions about a piece, answered through the connector and shown here live.
  * With a passage highlighted, a message asks for rewrites of it: the counselor answers with a
  * few versions, and the first one shows in the essay in place of the passage (← → to switch,
- * Enter to keep, Esc to go back; see src/lib/editor/rewrites.ts).
+ * Enter to keep, Esc to go back; see src/lib/editor/rewrites.ts). Switched to Suggestions, a
+ * message asks for suggested edits instead (to the highlighted passage, or to the whole piece):
+ * they appear in the essay, each to accept or decline, and the chat gets a short note.
  *
  * The website can't talk to Claude or ChatGPT itself. Asking queues a request on the desk; the
  * counselor on the student's computer, or a chat they told to watch the desk, picks it up and
@@ -64,10 +67,17 @@ interface Thread {
 }
 
 type Notice =
-  | { kind: "queued"; watching: boolean; counselor: boolean; paused: boolean; label: string; polish: boolean }
+  | { kind: "queued"; watching: boolean; counselor: boolean; paused: boolean; label: string; shows: Shows }
   | { kind: "info"; text: string }
   | { kind: "connect" }
   | { kind: "error"; text: string };
+
+/** Where the answer shows: here in the chat, as versions in place of the passage, or as suggestions in the essay. */
+type Shows = "answer" | "rewrites" | "suggestions";
+
+/** Whether the chat answers (or rewrites) or puts suggestions in the essay, remembered per browser. */
+const MODE_PREF = "desk:ask-mode";
+type Mode = "chat" | "suggest";
 
 const QUICK = ["What's the weakest part?", "How do I cut this to the limit?", "Does this answer the prompt?"];
 const POLL_MS = 10_000;
@@ -118,6 +128,7 @@ export function AskPanel({ deskId, pieceId, pieceTitle, getSelection, collegeNam
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<(Notice & { pieceId: string }) | null>(null);
   const [model, setModel] = useModelChoice("ask");
+  const mode: Mode = usePref(MODE_PREF) === "suggest" ? "suggest" : "chat";
   // Rewrites showing in the essay (which request, which version), and ones already kept.
   const [showing, setShowing] = useState<{ requestId: string; index: number } | null>(null);
   const [kept, setKept] = useState<Record<string, number>>({});
@@ -285,8 +296,9 @@ export function AskPanel({ deskId, pieceId, pieceTitle, getSelection, collegeNam
     const prompt = draft.trim();
     const passage = readSelection() || pointed;
     const selection = passage && passage !== ignored ? passage : "";
-    // A highlighted passage asks for rewrites of it (or answers a question about it).
-    const kind = selection ? "polish" : "ask";
+    // Suggestions go in the essay; otherwise a highlighted passage asks for rewrites of it (or
+    // answers a question about it).
+    const kind = mode === "suggest" ? "suggest" : selection ? "polish" : "ask";
     if (kind === "ask" && !prompt) {
       inputRef.current?.focus();
       return;
@@ -310,14 +322,15 @@ export function AskPanel({ deskId, pieceId, pieceTitle, getSelection, collegeNam
           counselor: isCounselor(watching, Date.now()),
           paused: isCounselor(watching, Date.now()) && !!watching?.counselor_paused,
           label: watching?.label ?? label,
-          polish: kind === "polish",
+          shows: kind === "suggest" ? "suggestions" : kind === "polish" ? "rewrites" : "answer",
         });
     } catch (e) {
       say({
         kind: "error",
-        text: bridgeMissing(e as { code?: string })
+        // 23514: a database before migration 20261102 doesn't take requests for suggestions.
+        text: bridgeMissing(e as { code?: string }) || (e as { code?: string })?.code === "23514"
           ? NOT_YET
-          : `Couldn't save your ${kind === "polish" ? "request" : "question"} (${errText(e)}), so ${label} has nothing to answer. Try again.`,
+          : `Couldn't save your ${kind === "ask" ? "question" : "request"} (${errText(e)}), so ${label} has nothing to answer. Try again.`,
       });
     } finally {
       setBusy(false);
@@ -486,12 +499,45 @@ export function AskPanel({ deskId, pieceId, pieceTitle, getSelection, collegeNam
           rows={3}
           value={draft}
           disabled={off}
-          placeholder={pointing ? "How should it change? (or ask about it)" : "Ask about this piece…"}
+          placeholder={
+            mode === "suggest"
+              ? pointing
+                ? "What should the suggestions do? (or send as is)"
+                : "What should the suggestions do? (or send as is for the whole piece)"
+              : pointing
+                ? "How should it change? (or ask about it)"
+                : "Ask about this piece…"
+          }
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
         />
+        <div role="radiogroup" aria-label="What you get back" className="inline-flex self-start rounded-md border border-line bg-panel p-0.5 text-xs">
+          {(
+            [
+              ["chat", pointing ? "Rewrites" : "Answer"],
+              ["suggest", "Suggestions"],
+            ] as const
+          ).map(([m, name]) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              title={m === "suggest" ? "Changes in your essay, each to accept or decline" : pointing ? "Versions shown in place of the highlighted text" : "An answer here in the chat"}
+              onClick={() => writePref(MODE_PREF, m === "suggest" ? "suggest" : null)}
+              className={`rounded px-2 py-0.5 ${mode === m ? "bg-accent-soft font-medium text-accent" : "text-muted hover:text-ink"}`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" className="btn btn-primary" disabled={busy || off || (!draft.trim() && !pointing)} aria-describedby={`${ids}-how`}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || off || (mode !== "suggest" && !draft.trim() && !pointing)}
+            aria-describedby={`${ids}-how`}
+          >
             Send
           </button>
           <ModelPicker value={model} onChange={setModel} defaultModel={defaultModel} />
@@ -508,7 +554,11 @@ export function AskPanel({ deskId, pieceId, pieceTitle, getSelection, collegeNam
           </label>
         </div>
         <p id={`${ids}-how`} className="text-xs text-muted">
-          {pointing
+          {mode === "suggest"
+            ? noDrafting
+              ? "This college doesn't allow AI help with drafting, so you'll get comments with questions in your essay rather than new wording."
+              : `Suggested changes to ${pointing ? "the highlighted passage" : "the whole piece"} appear in your essay, each to accept or decline.`
+            : pointing
             ? noDrafting
               ? "This college doesn't allow AI help with drafting, so you'll get advice on the highlighted passage rather than rewrites."
               : "Say how it should change (or send as is): a few versions appear in place of the highlighted text. ← → switch between them, Enter keeps one, Esc goes back."
@@ -552,14 +602,14 @@ export function RequestItem({
 }) {
   const asked = whenLabel(r.created_at, now);
   const answered = whenLabel(r.answered_at, now);
-  const question = r.prompt || (r.kind === "polish" ? "Make this better." : "");
+  const question = r.prompt || (r.kind === "polish" ? "Make this better." : r.kind === "suggest" ? "Suggest edits." : "");
   const { options, note } = r.kind === "polish" ? parseOptions(r.answer) : { options: [], note: r.answer };
   const who = r.asked_by?.trim() || (viewer === "owner" ? "You" : "The student");
   return (
     <li data-testid="request" className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-[11px] tracking-wide text-muted uppercase" data-testid="asked-by">
-          {r.kind === "polish" ? `${who} · Rewrite` : who}
+          {r.kind === "polish" ? `${who} · Rewrite` : r.kind === "suggest" ? `${who} · Suggestions` : who}
           {asked && ` · ${asked}`}
         </span>
         {onDismiss && (
@@ -636,7 +686,11 @@ function NoticeLine({ notice }: { notice: Notice }) {
       return notice.watching ? (
         <p className="text-muted">
           Sent to {notice.counselor ? "your counselor" : notice.label}.{" "}
-          {notice.polish ? "The rewrites appear in your essay in place of the highlighted text." : "The answer appears here in a moment."}
+          {notice.shows === "rewrites"
+            ? "The rewrites appear in your essay in place of the highlighted text."
+            : notice.shows === "suggestions"
+              ? "The suggestions appear in your essay, each to accept or decline."
+              : "The answer appears here in a moment."}
         </p>
       ) : (
         <p className="text-warn">

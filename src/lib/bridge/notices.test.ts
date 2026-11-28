@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noticeFor, onTab, showing } from "./notices";
 
-const r = (kind: "ask" | "polish" | "odds" | "transcript" | "chat" | "interview" | "rate", piece_id: string | null = null) => ({
+const r = (kind: "ask" | "polish" | "suggest" | "odds" | "transcript" | "chat" | "interview" | "rate", piece_id: string | null = null) => ({
   id: "r1",
   kind,
   piece_id,
@@ -23,6 +23,8 @@ describe("answer notices", () => {
       text: "Claude answered your question about “Why us?”.",
     });
     expect(noticeFor({ ...r("polish", "p1"), answered_by: "ChatGPT" }, "/desk/piece/p2", "Why us?")?.text).toBe("ChatGPT's rewrites about “Why us?” are ready.");
+    expect(noticeFor(r("suggest", "p1"), "/desk/piece/p2", "Why us?")?.text).toBe("Claude's suggestions about “Why us?” are ready.");
+    expect(noticeFor(r("suggest", "p1"), "/desk/piece/p1", "Why us?")).toBeNull();
     expect(noticeFor({ ...r("ask", "p1"), asked_by: "Mom Testy" }, "/desk", "Why us?")?.text).toBe("Claude answered Mom Testy's question about “Why us?”.");
   });
 

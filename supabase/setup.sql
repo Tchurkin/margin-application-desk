@@ -17,12 +17,12 @@ create table if not exists average_app.migrations (version text primary key, nam
 
 do $setup$
 declare
-  names text[] := array['20260923000000_init', '20260924000000_sharing', '20260925000000_connectors', '20260926000000_connector_editing', '20260927000000_connector_manage', '20260928000000_strategy_progress_bridge', '20260929000000_watch_desk', '20260930000000_editing_mode', '20261001000000_permissions_counselor_profile', '20261002000000_counselor_page', '20261003000000_counselor_update', '20261004000000_models', '20261005000000_recommenders', '20261006000000_transcript', '20261007000000_submitted', '20261008000000_trash', '20261009000000_sign_in', '20261010000000_share_password', '20261011000000_password_drop_waits_for_codes', '20261012000000_average_app_name', '20261013000000_share_by_name', '20261014000000_share_join_limits', '20261015000000_profile_files', '20261016000000_desk_presence', '20261017000000_counselor_computers', '20261018000000_counselor_computers_fixes', '20261019000000_shared_ask', '20261020000000_shared_ask_fixes', '20261021000000_shared_notes', '20261022000000_comments', '20261023000000_version_names', '20261024000000_connector_comments', '20261025000000_piece_ratings', '20261026000000_rating_stale_column', '20261027000000_rating_reason_longer', '20261028000000_rating_sounds_ai', '20261029000000_shared_rate_piece', '20261030000000_submit_college_again'];
+  names text[] := array['20260923000000_init', '20260924000000_sharing', '20260925000000_connectors', '20260926000000_connector_editing', '20260927000000_connector_manage', '20260928000000_strategy_progress_bridge', '20260929000000_watch_desk', '20260930000000_editing_mode', '20261001000000_permissions_counselor_profile', '20261002000000_counselor_page', '20261003000000_counselor_update', '20261004000000_models', '20261005000000_recommenders', '20261006000000_transcript', '20261007000000_submitted', '20261008000000_trash', '20261009000000_sign_in', '20261010000000_share_password', '20261011000000_password_drop_waits_for_codes', '20261012000000_average_app_name', '20261013000000_share_by_name', '20261014000000_share_join_limits', '20261015000000_profile_files', '20261016000000_desk_presence', '20261017000000_counselor_computers', '20261018000000_counselor_computers_fixes', '20261019000000_shared_ask', '20261020000000_shared_ask_fixes', '20261021000000_shared_notes', '20261022000000_comments', '20261023000000_version_names', '20261024000000_connector_comments', '20261025000000_piece_ratings', '20261026000000_rating_stale_column', '20261027000000_rating_reason_longer', '20261028000000_rating_sounds_ai', '20261029000000_shared_rate_piece', '20261030000000_submit_college_again', '20261031000000_piece_added_order', '20261101000000_order_pieces', '20261102000000_suggest_requests'];
   marked text[];
   cli text[] := '{}';
   have boolean[];
   -- For each migration, the later ones that change some of the same things, and what.
-  clash jsonb := '{"1":{"2":"function can_read_desk, function can_write_desk, function handle_new_user and 1 more","8":"policy \"add updates\" on piece_updates","9":"policy \"add updates\" on piece_updates","17":"function handle_new_user"},"2":{"3":"function check_suggestion_update","8":"function check_suggestion_update","9":"function can_suggest_desk, function create_share_link","17":"function handle_new_user","18":"function join_desk, function link_info","24":"function can_use_piece_topic","29":"function can_suggest_desk"},"3":{"4":"function connector_add_suggestions","5":"function connector_add_suggestions, function connector_desk","8":"function check_suggestion_update","9":"function connector_add_suggestions, function connector_desk","15":"function connector_desk","20":"function connector_link","32":"function connector_piece"},"4":{"5":"function connector_add_suggestions","9":"function connector_add_suggestions, function connector_create_piece, function connector_write"},"5":{"9":"function connector_add_suggestions, function connector_delete_college, function connector_delete_piece and 4 more","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece"},"6":{"12":"function connector_requests","14":"function connector_strategy, function connector_update_academics","27":"function connector_requests","28":"function connector_requests"},"8":{"9":"function can_edit_text, policy \"add updates\" on piece_updates","29":"function can_edit_text"},"9":{"10":"constraint desk_requests_kind_check, function connector_counselor_poll","11":"function connector_counselor_poll","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check, function connector_profile","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece","20":"function connector_allow","25":"function connector_counselor_poll","26":"function connector_counselor_poll","28":"function connector_counselor_poll","29":"function can_edit_text, function can_suggest_desk","33":"constraint desk_requests_kind_check"},"10":{"11":"column connector_links.counselor_remove, function connector_counselor_poll, function connector_counselor_removed","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check","25":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","26":"function connector_counselor_poll, function connector_counselor_removed, function connector_draft_answer and 1 more","28":"function connector_counselor_poll","33":"constraint desk_requests_kind_check"},"11":{"12":"function connector_counselor_poll","25":"function connector_counselor_poll","26":"function connector_counselor_poll, function connector_counselor_removed","28":"function connector_counselor_poll"},"12":{"25":"function connector_counselor_poll","26":"function connector_counselor_poll","27":"function connector_requests","28":"function connector_counselor_poll, function connector_requests"},"14":{"33":"constraint desk_requests_kind_check"},"15":{"38":"column colleges.submitted_at, function connector_submit_college"},"17":{"19":"trigger forget_unconfirmed_password"},"21":{"22":"function join_desk_by_name, function set_desk_sharing"},"25":{"26":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","27":"function connector_counselor_requests","28":"function connector_counselor_poll, function connector_counselor_requests"},"26":{"28":"function connector_counselor_poll"},"27":{"28":"function ask_on_shared_desk, function connector_counselor_requests, function connector_requests and 2 more"},"33":{"34":"column pieces.rating_stale","35":"function connector_set_piece_ratings","36":"function connector_piece_ratings, function connector_set_piece_ratings"},"35":{"36":"function connector_set_piece_ratings"}}';
+  clash jsonb := '{"1":{"2":"function can_read_desk, function can_write_desk, function handle_new_user and 1 more","8":"policy \"add updates\" on piece_updates","9":"policy \"add updates\" on piece_updates","17":"function handle_new_user"},"2":{"3":"function check_suggestion_update","8":"function check_suggestion_update","9":"function can_suggest_desk, function create_share_link","17":"function handle_new_user","18":"function join_desk, function link_info","24":"function can_use_piece_topic","29":"function can_suggest_desk"},"3":{"4":"function connector_add_suggestions","5":"function connector_add_suggestions, function connector_desk","8":"function check_suggestion_update","9":"function connector_add_suggestions, function connector_desk","15":"function connector_desk","20":"function connector_link","32":"function connector_piece"},"4":{"5":"function connector_add_suggestions","9":"function connector_add_suggestions, function connector_create_piece, function connector_write"},"5":{"9":"function connector_add_suggestions, function connector_delete_college, function connector_delete_piece and 4 more","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece"},"6":{"12":"function connector_requests","14":"function connector_strategy, function connector_update_academics","27":"function connector_requests","28":"function connector_requests"},"8":{"9":"function can_edit_text, policy \"add updates\" on piece_updates","29":"function can_edit_text"},"9":{"10":"constraint desk_requests_kind_check, function connector_counselor_poll","11":"function connector_counselor_poll","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check, function connector_profile","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece","20":"function connector_allow","25":"function connector_counselor_poll","26":"function connector_counselor_poll","28":"function connector_counselor_poll","29":"function can_edit_text, function can_suggest_desk","33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"10":{"11":"column connector_links.counselor_remove, function connector_counselor_poll, function connector_counselor_removed","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check","25":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","26":"function connector_counselor_poll, function connector_counselor_removed, function connector_draft_answer and 1 more","28":"function connector_counselor_poll","33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"11":{"12":"function connector_counselor_poll","25":"function connector_counselor_poll","26":"function connector_counselor_poll, function connector_counselor_removed","28":"function connector_counselor_poll"},"12":{"25":"function connector_counselor_poll","26":"function connector_counselor_poll","27":"function connector_requests","28":"function connector_counselor_poll, function connector_requests"},"14":{"33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"15":{"38":"column colleges.submitted_at, function connector_submit_college"},"17":{"19":"trigger forget_unconfirmed_password"},"21":{"22":"function join_desk_by_name, function set_desk_sharing"},"25":{"26":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","27":"function connector_counselor_requests","28":"function connector_counselor_poll, function connector_counselor_requests"},"26":{"28":"function connector_counselor_poll"},"27":{"28":"function ask_on_shared_desk, function connector_counselor_requests, function connector_requests and 2 more","41":"policy \"shared read the essay chat\" on desk_requests"},"28":{"41":"policy \"shared read the essay chat\" on desk_requests"},"33":{"34":"column pieces.rating_stale","35":"function connector_set_piece_ratings","36":"function connector_piece_ratings, function connector_set_piece_ratings","41":"constraint desk_requests_kind_check"},"35":{"36":"function connector_set_piece_ratings"}}';
   late boolean[] := '{}';
   blocked text;
   applied int := 0;
@@ -69,7 +69,10 @@ begin
     ('20261027000000' = any(marked)) or ('20261027000000' = any(cli)) or (coalesce(position('2000' in pg_get_constraintdef((select c.oid from pg_constraint c where c.conname = 'pieces_rating_reason_check' and c.conrelid = to_regclass('public.pieces')))) > 0, false)),
     ('20261028000000' = any(marked)) or ('20261028000000' = any(cli)) or (exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pieces' and column_name = 'rating_ai')),
     ('20261029000000' = any(marked)) or ('20261029000000' = any(cli)) or (exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'rate_on_shared_desk')),
-    ('20261030000000' = any(marked)) or ('20261030000000' = any(cli)) or (false)
+    ('20261030000000' = any(marked)) or ('20261030000000' = any(cli)) or (false),
+    ('20261031000000' = any(marked)) or ('20261031000000' = any(cli)) or (exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pieces' and column_name = 'created_at' and column_default like '%clock_timestamp%')),
+    ('20261101000000' = any(marked)) or ('20261101000000' = any(cli)) or (exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'connector_order_pieces')),
+    ('20261102000000' = any(marked)) or ('20261102000000' = any(cli)) or (coalesce(position('suggest' in pg_get_constraintdef((select c.oid from pg_constraint c where c.conname = 'desk_requests_kind_check' and c.conrelid = to_regclass('public.desk_requests')))) > 0, false))
   ];
 
   for i in 1 .. array_length(names, 1) loop
@@ -4648,6 +4651,99 @@ $m20261030000000$;
     insert into average_app.migrations (version, name) values ('20261030000000', '20261030000000_submit_college_again');
     applied := applied + 1;
     raise notice 'Applied %', '20261030000000_submit_college_again' || case when late[38] then ' (it had been skipped)' else '' end;
+  end if;
+
+  if not have[39] then
+    execute $m20261031000000$
+-- Pieces keep the order they were added in.
+--
+-- A desk lists a college's pieces by sort (always 0), then created_at. now() is the start of the
+-- transaction, so every piece set_up_colleges added in one call had the same created_at, and the
+-- database handed them back in any order: the tabs and the board swapped them between page loads.
+-- clock_timestamp() moves on within a transaction, so pieces added together keep their order.
+
+alter table public.pieces alter column created_at set default clock_timestamp();
+
+-- Pieces already tied: spread them a microsecond apart, in id order (the app's own tiebreak),
+-- so the connector's listings agree with the app.
+with tied as (
+  select id, row_number() over (partition by desk_id, created_at order by id) - 1 as n
+    from public.pieces
+)
+update public.pieces p
+   set created_at = p.created_at + make_interval(secs => t.n / 1000000.0)
+  from tied t
+ where t.id = p.id and t.n > 0;
+$m20261031000000$;
+    insert into average_app.migrations (version, name) values ('20261031000000', '20261031000000_piece_added_order');
+    applied := applied + 1;
+    raise notice 'Applied %', '20261031000000_piece_added_order' || case when late[39] then ' (it had been skipped)' else '' end;
+  end if;
+
+  if not have[40] then
+    execute $m20261101000000$
+-- The connector puts a college's pieces in order (order_pieces).
+--
+-- Each piece of the college gets its own sort, from -n to -1, in the order given (any left out
+-- keep their order after those), so pieces added later (sort 0) come after them. The app keeps
+-- an order set this way as it is, and only sorts numbered pieces ("PIQ A", "Short answer 2")
+-- among pieces that share a sort.
+
+create or replace function public.connector_order_pieces(token text, college uuid, ids uuid[])
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  l public.connector_links := public.connector_link(token);
+  total int;
+begin
+  perform public.connector_allow(token, 'manage');
+  if college is not null and not exists (select 1 from public.colleges c where c.id = college and c.desk_id = l.desk_id) then
+    raise exception 'No college with that id on this desk.';
+  end if;
+  if exists (
+    select 1 from unnest(ids) as i(id)
+     where not exists (select 1 from public.pieces p
+                        where p.id = i.id and p.desk_id = l.desk_id and p.college_id is not distinct from college)
+  ) then
+    raise exception 'Some of those pieces aren''t in that college. Call list_my_desk to see each college''s pieces.';
+  end if;
+  select count(*) into total from public.pieces p where p.desk_id = l.desk_id and p.college_id is not distinct from college;
+  with ranked as (
+    select p.id, row_number() over (order by coalesce(array_position(ids, p.id), 1000000), p.sort, p.created_at, p.id) as n
+      from public.pieces p
+     where p.desk_id = l.desk_id and p.college_id is not distinct from college
+  )
+  update public.pieces p set sort = r.n - total - 1 from ranked r where p.id = r.id;
+end;
+$$;
+revoke all on function public.connector_order_pieces(text, uuid, uuid[]) from public;
+grant execute on function public.connector_order_pieces(text, uuid, uuid[]) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+$m20261101000000$;
+    insert into average_app.migrations (version, name) values ('20261101000000', '20261101000000_order_pieces');
+    applied := applied + 1;
+    raise notice 'Applied %', '20261101000000_order_pieces' || case when late[40] then ' (it had been skipped)' else '' end;
+  end if;
+
+  if not have[41] then
+    execute $m20261102000000$
+-- The essay's Ask chat can ask for suggestions: a "suggest" request, answered with suggest_edits
+-- (each change shows in the essay as a suggestion the student accepts or declines) and a short
+-- reply in the chat. It sits in the essay's chat beside questions and rewrites, so the people the
+-- desk is shared with read it there too.
+
+alter table public.desk_requests drop constraint if exists desk_requests_kind_check;
+alter table public.desk_requests add constraint desk_requests_kind_check
+  check (kind in ('ask','polish','suggest','odds','interview','chat','transcript','rate'));
+
+drop policy if exists "shared read the essay chat" on public.desk_requests;
+create policy "shared read the essay chat" on public.desk_requests
+  for select using (piece_id is not null and kind in ('ask', 'polish', 'suggest') and shared and status <> 'dismissed'
+                    and public.can_read_desk(desk_id));
+$m20261102000000$;
+    insert into average_app.migrations (version, name) values ('20261102000000', '20261102000000_suggest_requests');
+    applied := applied + 1;
+    raise notice 'Applied %', '20261102000000_suggest_requests' || case when late[41] then ' (it had been skipped)' else '' end;
   end if;
 
   if applied = 0 then

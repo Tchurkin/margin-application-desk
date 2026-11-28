@@ -58,7 +58,7 @@ export function DeskNotices({ deskId }: { deskId: string }) {
 
     const announce = async (row: Seen) => {
       let title: string | null = null;
-      if (row.piece_id && (row.kind === "ask" || row.kind === "polish")) {
+      if (row.piece_id && (row.kind === "ask" || row.kind === "polish" || row.kind === "suggest")) {
         const { data } = await supabase.from("pieces").select("title").eq("id", row.piece_id).maybeSingle();
         title = (data?.title as string | undefined) ?? null;
       }
