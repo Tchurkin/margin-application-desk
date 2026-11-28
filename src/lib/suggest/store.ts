@@ -29,9 +29,19 @@ export interface Suggestion {
   /** For an insertion: the text just before it, to find the spot again if its anchor comes loose. */
   context?: string;
   status: SuggestionStatus;
+  /**
+   * Why the student declined it. Declined with a reason, it leaves the text but waits in the
+   * margin, where the suggester can withdraw it or put it back.
+   */
+  decline_reason?: string;
+  /** The suggester's note when they put a declined one back: why it should go in. */
+  again_note?: string;
   version: number;
   created_at: string;
 }
+
+/** Declined with a reason: out of the text, in the margin. */
+export const waitsDeclined = (s: Suggestion) => s.status === "declined" && !!s.decline_reason?.trim();
 
 export type BackendResult = "ok" | "retry" | "rejected";
 
@@ -41,14 +51,17 @@ export interface SuggestionBackend {
   put(s: Suggestion): Promise<BackendResult>;
   /** Withdraw one of the caller's own open suggestions. */
   remove(id: string): Promise<BackendResult>;
-  /** The student accepts, declines, or reopens. */
-  resolve(id: string, status: SuggestionStatus): Promise<BackendResult>;
+  /** The student accepts, declines (with a reason, or "" for none), or reopens. */
+  resolve(id: string, status: SuggestionStatus, reason?: string): Promise<BackendResult>;
+  /** The suggester puts their declined suggestion back, as it was, with a note ("" for none). */
+  putBack(id: string, note: string): Promise<BackendResult>;
 }
 
 type Pending =
   | { op: "put"; row: Suggestion }
   | { op: "remove" }
-  | { op: "resolve"; status: SuggestionStatus };
+  | { op: "resolve"; status: SuggestionStatus; reason?: string }
+  | { op: "again"; note: string };
 
 interface UndoEntry {
   id: string;
@@ -94,18 +107,24 @@ export class SuggestionStore {
   }
 
   private openCache: Suggestion[] | null = null;
+  private declinedCache: Suggestion[] | null = null;
 
   private emit() {
     this.openCache = null;
+    this.declinedCache = null;
     this.listeners.forEach((f) => f());
   }
 
   /** Open suggestions, oldest first. The same array until something changes. */
   open(): Suggestion[] {
     if (this.openCache) return this.openCache;
-    return (this.openCache = [...this.rows.values()]
-      .filter((s) => s.status === "open")
-      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1)));
+    return (this.openCache = [...this.rows.values()].filter((s) => s.status === "open").sort(byAge));
+  }
+
+  /** Ones declined with a reason, waiting in the margin, oldest first. The same array until something changes. */
+  declined(): Suggestion[] {
+    if (this.declinedCache) return this.declinedCache;
+    return (this.declinedCache = [...this.rows.values()].filter(waitsDeclined).sort(byAge));
   }
 
   get(id: string): Suggestion | undefined {
@@ -123,7 +142,7 @@ export class SuggestionStore {
       else if (p.op === "remove") this.rows.delete(id);
       else {
         const s = this.rows.get(id);
-        if (s) this.rows.set(id, { ...s, status: p.status });
+        if (s) this.rows.set(id, applied(s, p));
       }
     }
     this.emit();
@@ -169,12 +188,25 @@ export class SuggestionStore {
     return this.undoStack[this.undoStack.length - 1]?.at ?? 0;
   }
 
-  /** The student accepts, declines or reopens. Not part of the suggester's undo. */
-  resolve(id: string, status: SuggestionStatus) {
+  /**
+   * The student accepts, declines or reopens; a reason (when given) replaces the one it had, so
+   * "" takes it away. Not part of the suggester's undo.
+   */
+  resolve(id: string, status: SuggestionStatus, reason?: string) {
     const s = this.rows.get(id);
     if (!s) return;
-    this.rows.set(id, { ...s, status });
-    this.queue(id, { op: "resolve", status });
+    const p: Pending = reason === undefined ? { op: "resolve", status } : { op: "resolve", status, reason };
+    this.rows.set(id, applied(s, p));
+    this.queue(id, p);
+  }
+
+  /** Put my declined suggestion back in the text, as it was, with a note on why ("" for none). */
+  putBack(id: string, note: string) {
+    const s = this.rows.get(id);
+    if (!s || s.status !== "declined") return;
+    const p: Pending = { op: "again", note: note.trim() };
+    this.rows.set(id, applied(s, p));
+    this.queue(id, p);
   }
 
   private queue(id: string, p: Pending) {
@@ -234,8 +266,9 @@ export class SuggestionStore {
   applyRemote(incoming: Suggestion) {
     const p = this.pending.get(incoming.id);
     const cur = this.rows.get(incoming.id);
-    if (p && p.op !== "resolve") return; // ours is newer and on its way
+    if (p && (p.op === "put" || p.op === "remove")) return; // ours is newer and on its way
     if (p?.op === "resolve" && incoming.status !== p.status) return;
+    if (p?.op === "again" && incoming.status !== "open") return;
     // Realtime leaves out long text columns an UPDATE didn't change (Postgres TOAST), and
     // drops large fields from oversized rows. Merge what arrived into the row we have; if we
     // don't have it, fetch it whole rather than keep a row with missing text.
@@ -281,7 +314,14 @@ export class SuggestionStore {
       for (const [id, p] of batch) {
         let r: BackendResult;
         try {
-          r = p.op === "put" ? await this.backend.put(p.row) : p.op === "remove" ? await this.backend.remove(id) : await this.backend.resolve(id, p.status);
+          r =
+            p.op === "put"
+              ? await this.backend.put(p.row)
+              : p.op === "remove"
+                ? await this.backend.remove(id)
+                : p.op === "again"
+                  ? await this.backend.putBack(id, p.note)
+                  : await this.backend.resolve(id, p.status, p.reason);
         } catch {
           r = "retry";
         }
@@ -364,9 +404,19 @@ export class SuggestionStore {
   }
 }
 
+const byAge = (a: Suggestion, b: Suggestion) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1);
+
+/** A resolve or a putting back, applied to the row here. */
+function applied(s: Suggestion, p: Extract<Pending, { op: "resolve" | "again" }>): Suggestion {
+  if (p.op === "again") return { ...s, status: "open", again_note: p.note };
+  return p.reason === undefined ? { ...s, status: p.status } : { ...s, status: p.status, decline_reason: p.reason };
+}
+
 function sameRow(a: Suggestion, b: Suggestion) {
   return (
     a.status === b.status &&
+    (a.decline_reason ?? "") === (b.decline_reason ?? "") &&
+    (a.again_note ?? "") === (b.again_note ?? "") &&
     a.body === b.body &&
     a.quote === b.quote &&
     a.anchor_from === b.anchor_from &&

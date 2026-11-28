@@ -21,6 +21,7 @@ export const INSTRUCTIONS = `You are connected to a high school student's Averag
 
 You can work in two ways; follow what the student asks for:
 - Suggest: suggest_edits puts proposed changes on their desk as suggestions they accept or decline one by one. Use it when they want feedback, a review, or edits they will go through themselves. comment_on_piece leaves comments on specific words, in the margin beside them, for feedback that isn't a specific change. withdraw_suggestions takes back your own suggestions and comments the student hasn't resolved yet (read_piece lists them with their ids), for example when they ask you to, or before suggesting a better version.
+- When the student declines a suggestion they can say why: it leaves the essay and waits in the margin with their reason, and read_piece shows it. For one of yours, answer the reason: put_back_suggestions puts it back as it was with a note on why it should go in (only when you have a real answer), or withdraw_suggestions takes it away (best when they're right; you can suggest something better instead). When the student asks you to decline suggestions for them (anyone's), decline_suggestions does it, with the reason they give, which the suggester reads.
 - Write: write_piece drafts or replaces a whole piece, and edit_piece applies specific changes directly. Use these when they ask you to draft, rewrite, or just make the changes (for example, "draft all my supplementals so I can go through them"). Before any direct write, the desk saves the current text in the piece's History, so the student can always restore it.
 You can also set up and manage the whole desk:
 - When the student gives you a list of colleges, look up each one's application system, round, deadlines and current supplemental essay prompts with word limits (search the web if you can; say which details you couldn't confirm), then call set_up_colleges once with all of them. It adds each college with a piece for every prompt, and never duplicates a college or piece already on the desk.
@@ -193,6 +194,33 @@ export function permissionsLine(p: Permissions): string {
   return `What the student allows you to do: ${essays}; ${manage}. Answering questions, the profile and odds estimates are always allowed.`;
 }
 
+interface SuggestionInfo {
+  id?: string;
+  author: string;
+  source: string;
+  kind: string;
+  quote: string;
+  body: string;
+  note: string;
+  decline_reason?: string;
+  again_note?: string;
+  mine?: boolean;
+}
+
+/** What a suggestion does, in a line. */
+function suggestionLine(s: SuggestionInfo) {
+  const what =
+    s.kind === "comment"
+      ? `comments on "${s.quote}": ${s.body}`
+      : s.kind === "insert"
+        ? `add "${s.body}"`
+        : s.kind === "delete"
+          ? `delete "${s.quote}"`
+          : `replace "${s.quote}" with "${s.body}"`;
+  const id = s.id ? ` [suggestion_id: ${s.id}]` : "";
+  return `- ${s.mine ? "Yours" : `${s.author}${s.source === "ai" ? " (AI)" : ""}`}${id}: ${what}${s.note ? `. Reason: ${s.note}` : ""}`;
+}
+
 interface PieceInfo {
   id: string;
   title: string;
@@ -205,8 +233,10 @@ interface PieceInfo {
   updates: string[];
   college: { id: string; name: string; ai_policy: string; deadline: string | null; research: string } | null;
   other_pieces: { id: string; title: string; prompt: string; text: string; status: string }[];
-  /** id and mine: migration 20261024. */
-  open_suggestions: { id?: string; author: string; source: string; kind: string; quote: string; body: string; note: string; mine?: boolean }[];
+  /** id and mine: migration 20261024; decline_reason and again_note: 20261103. */
+  open_suggestions: SuggestionInfo[];
+  /** Declined with a reason, waiting in the margin (migration 20261103). */
+  declined_suggestions?: SuggestionInfo[];
   student: { name: string; about: string } | null;
   /** Loaded beside the piece (migration 20261025). */
   rating?: PieceRating;
@@ -308,17 +338,24 @@ export function renderPiece(p: PieceInfo, body: string): string {
     lines.push("", "## Suggestions and comments waiting for the student");
     if (p.open_suggestions.some((s) => s.mine)) lines.push("Yours are marked; withdraw_suggestions takes them back.");
     for (const s of p.open_suggestions) {
-      const what =
-        s.kind === "comment"
-          ? `comments on "${s.quote}": ${s.body}`
-          : s.kind === "insert"
-            ? `add "${s.body}"`
-            : s.kind === "delete"
-              ? `delete "${s.quote}"`
-              : `replace "${s.quote}" with "${s.body}"`;
-      const id = s.id ? ` [suggestion_id: ${s.id}]` : "";
-      lines.push(`- ${s.mine ? "Yours" : `${s.author}${s.source === "ai" ? " (AI)" : ""}`}${id}: ${what}${s.note ? `. Reason: ${s.note}` : ""}`);
+      lines.push(suggestionLine(s));
+      // Declined once, then put back: what each side said.
+      if (s.decline_reason) {
+        lines.push(`  The student declined it before, saying: ${s.decline_reason}`);
+        lines.push(s.again_note ? `  It was put back with: ${s.again_note}` : "  It was put back, with no note.");
+      }
     }
+  }
+  const declined = p.declined_suggestions ?? [];
+  if (declined.length) {
+    lines.push(
+      "",
+      "## Declined with a reason (out of the essay, waiting in the margin for the suggester)",
+      declined.some((s) => s.mine)
+        ? "Yours are marked: answer the reason. put_back_suggestions puts one back as it was, with a note on why it should go in (only if you have a real answer); withdraw_suggestions takes it away."
+        : "Each suggester can put theirs back with a note, or withdraw it.",
+    );
+    for (const s of declined) lines.push(suggestionLine(s), `  Declined, because: ${s.decline_reason}`);
   }
   return lines.join("\n");
 }
@@ -574,8 +611,8 @@ export function registerTools(server: McpServer, token: string) {
     {
       title: "Withdraw suggestions",
       description:
-        "Take back your own suggestions and comments on a piece that the student hasn't accepted, declined or resolved: the ones named by suggestion_id (from read_piece), or all of yours on the piece. " +
-        "Others' suggestions and anything already resolved stay as they are.",
+        "Take back your own suggestions and comments on a piece that the student hasn't accepted or resolved (including ones they declined with a reason, which wait in the margin): the ones named by suggestion_id (from read_piece), or all of yours on the piece. " +
+        "Others' suggestions and anything accepted or resolved stay as they are.",
       inputSchema: z.object({
         piece_id: pieceId,
         suggestion_ids: z.array(z.string().uuid()).min(1).max(200).optional().describe("The suggestion_ids to withdraw, from read_piece."),
@@ -599,7 +636,7 @@ export function registerTools(server: McpServer, token: string) {
         }
         const n = data as number;
         const asked = suggestion_ids?.length ?? 0;
-        const missed = !all && n < asked ? ` ${asked - n} of those weren't yours, or were already resolved or withdrawn, so they stay.` : "";
+        const missed = !all && n < asked ? ` ${asked - n} of those weren't yours, or were already accepted, resolved or withdrawn, so they stay.` : "";
         return {
           content: [
             {
@@ -609,6 +646,95 @@ export function registerTools(server: McpServer, token: string) {
           ],
           isError: n === 0,
         };
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "put_back_suggestions",
+    {
+      title: "Put declined suggestions back",
+      description:
+        "Put your own suggestions that the student declined with a reason back in the essay, as they were, for them to accept or decline again: each named by suggestion_id (read_piece lists them under \"Declined with a reason\"), " +
+        "with an optional note answering their reason (why it should go in), which they read beside it. Only when you have a real answer to the reason; if they're right, withdraw it instead, and suggest something better if you can.",
+      inputSchema: z.object({
+        piece_id: pieceId,
+        suggestions: z
+          .array(
+            z.object({
+              suggestion_id: z.string().uuid().describe("A suggestion_id from read_piece."),
+              note: z.string().max(1000).optional().describe("Why it should go in, answering the student's reason."),
+            }),
+          )
+          .min(1)
+          .max(100),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ piece_id, suggestions }) => {
+      const sb = db();
+      try {
+        const { data, error } = await sb.rpc("connector_put_back_suggestions", {
+          token,
+          piece: piece_id,
+          rows: suggestions.map((s) => ({ id: s.suggestion_id, note: s.note?.trim() ?? "" })),
+        });
+        if (error) {
+          if (/connector_put_back_suggestions/.test(error.message)) return fail("This desk can't put suggestions back yet: the site's database needs an update.");
+          return fail(error.message);
+        }
+        const n = data as number;
+        const missed = n < suggestions.length ? ` ${suggestions.length - n} of those weren't yours, or weren't declined, so they stay as they are.` : "";
+        return {
+          content: [{ type: "text", text: n ? `Put ${n} back in the essay, for the student to accept or decline again.${missed}` : `Nothing was put back.${missed}` }],
+          isError: n === 0,
+        };
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "decline_suggestions",
+    {
+      title: "Decline suggestions for the student",
+      description:
+        "Decline suggestions on a piece for the student, only when they ask you to (they decide on suggestions): anyone's, each named by suggestion_id (from read_piece), with the reason they give, which the suggester reads. " +
+        "With a reason, the suggestion leaves the essay but waits in the margin, where the suggester can put it back or withdraw it; without one it just goes. Comments are resolved in the app, not declined. Needs the permission to write essays.",
+      inputSchema: z.object({
+        piece_id: pieceId,
+        suggestions: z
+          .array(
+            z.object({
+              suggestion_id: z.string().uuid().describe("A suggestion_id from read_piece."),
+              reason: z.string().max(1000).optional().describe("Why, in the student's words (or as they asked you to put it)."),
+            }),
+          )
+          .min(1)
+          .max(100),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ piece_id, suggestions }) => {
+      const sb = db();
+      try {
+        const { data, error } = await sb.rpc("connector_decline_suggestions", {
+          token,
+          piece: piece_id,
+          rows: suggestions.map((s) => ({ id: s.suggestion_id, reason: s.reason?.trim() ?? "" })),
+        });
+        if (error) {
+          if (/connector_decline_suggestions/.test(error.message)) return fail("This desk can't decline suggestions yet: the site's database needs an update.");
+          if (/change essay text directly/.test(error.message))
+            return fail("The student hasn't allowed you to decide on suggestions (it needs the permission to write essays). Tell them which to decline and why; they can decline them in the margin, or allow it in Settings.");
+          return fail(error.message);
+        }
+        const n = data as number;
+        const missed = n < suggestions.length ? ` ${suggestions.length - n} of those weren't open suggestions on this piece (a comment, or already resolved), so they stay.` : "";
+        return { content: [{ type: "text", text: n ? `Declined ${n}.${missed}` : `Nothing was declined.${missed}` }], isError: n === 0 };
       } catch (e) {
         return fail((e as Error).message);
       }

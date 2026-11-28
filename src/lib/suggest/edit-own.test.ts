@@ -17,6 +17,7 @@ const backend: SuggestionBackend = {
   put: async () => "ok",
   remove: async () => "ok",
   resolve: async () => "ok",
+  putBack: async () => "ok",
 };
 
 let editor: Editor | null = null;

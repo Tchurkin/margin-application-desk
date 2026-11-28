@@ -140,6 +140,54 @@ test("the AI comments on words, and withdraws its own suggestions and comments",
   await client.close();
 });
 
+test("the AI reads why the student declined, puts its suggestion back with a note, and declines for them when allowed", async ({ page }) => {
+  await signUp(page, "conndecline");
+  await addCollege(page, "Decline College");
+  const pieceId = await addPiece(page, "Why us", 500);
+  await write(page, "The cat sat on the mat.");
+  const client = await connect(await makeConnector(page, { essays: "suggest" }));
+  expect((await call(client, "suggest_edits", { piece_id: pieceId, edits: [{ find: "sat", replace_with: "slept", reason: "Stronger verb." }] })).isError).toBe(false);
+
+  await page.reload();
+  const s = page.getByTestId("suggestion");
+  await s.getByRole("button", { name: "Decline" }).click();
+  await page.getByLabel(/Why\? \(optional/).fill("It was awake the whole time.");
+  await s.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByTestId("declined")).toContainText("It was awake the whole time.");
+
+  // read_piece shows it with the reason, as the AI's own.
+  const read = await call(client, "read_piece", { piece_id: pieceId });
+  expect(read.text).toContain("## Declined with a reason");
+  expect(read.text).toContain("Declined, because: It was awake the whole time.");
+  const id = read.text.match(/Yours \[suggestion_id: ([0-9a-f-]{36})\]: replace "sat" with "slept"/)![1];
+
+  const back = await call(client, "put_back_suggestions", { piece_id: pieceId, suggestions: [{ suggestion_id: id, note: "Then \"sat up\" might fit better." }] });
+  expect(back.text).toContain("Put 1 back");
+  await page.reload();
+  await expect(page.getByTestId("declined")).toHaveCount(0);
+  await expect(s.getByTestId("suggestion-talk")).toContainText("Claude put it back: Then \"sat up\" might fit better.");
+  expect((await call(client, "read_piece", { piece_id: pieceId })).text).toContain("It was put back with: Then \"sat up\" might fit better.");
+
+  // Deciding for the student needs the permission to write essays.
+  const refused = await call(client, "decline_suggestions", { piece_id: pieceId, suggestions: [{ suggestion_id: id, reason: "No." }] });
+  expect(refused.isError).toBe(true);
+  expect(refused.text).toContain("hasn't allowed you to decide on suggestions");
+  await client.close();
+
+  const writer = await connect(await makeConnector(page, { essays: "edit" }));
+  const declined = await call(writer, "decline_suggestions", { piece_id: pieceId, suggestions: [{ suggestion_id: id, reason: "Keeping sat." }] });
+  expect(declined.text).toContain("Declined 1");
+  await page.reload();
+  await expect(page.getByTestId("suggestion")).toHaveCount(0);
+  await expect(page.getByTestId("declined")).toContainText("Keeping sat.");
+  // Withdrawn, it leaves the margin.
+  expect((await call(writer, "withdraw_suggestions", { piece_id: pieceId, all: true })).text).toContain("Withdrew 1");
+  await page.reload();
+  await expect(page.getByTestId("declined")).toHaveCount(0);
+  await expectEssay(page, "The cat sat on the mat.");
+  await writer.close();
+});
+
 test("the AI writes, edits and adds pieces directly; the old text stays in History", async ({ page }) => {
   await signUp(page, "connwrite");
   await addCollege(page, "Strict College");

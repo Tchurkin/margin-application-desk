@@ -133,12 +133,60 @@ test("replace, delete and decline; the student's text only changes on accept", a
 
   await suggestions(page).nth(0).getByRole("button", { name: "Accept" }).click();
   await expectEssay(page, "The dog sat.");
+  // Decline asks why (it's optional): with nothing written, it just goes.
+  await suggestions(page).nth(0).getByRole("button", { name: "Decline" }).click();
   await suggestions(page).nth(0).getByRole("button", { name: "Decline" }).click();
   await expect(suggestions(page)).toHaveCount(0);
+  await expect(page.getByTestId("declined")).toHaveCount(0);
   await expectEssay(page, "The dog sat.");
   // Undo the decline: it comes back.
   await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
   await expect(suggestions(page)).toHaveCount(1);
+});
+
+test("declined with a reason, it waits in the margin; the suggester puts it back with a note, or withdraws it", async ({ page, browser }) => {
+  await studentWith(page, "declinewhy", "The cat sat.");
+  const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");
+  await openShared(mom, "Shared essay");
+  await selectWords(mom, "cat");
+  await mom.keyboard.type("dog");
+  await expect(suggestions(page)).toHaveCount(1);
+
+  // The student says why.
+  await suggestions(page).getByRole("button", { name: "Decline" }).click();
+  await page.getByLabel(/Why\? \(optional/).fill("It was a cat, really.");
+  await suggestions(page).getByRole("button", { name: "Decline" }).click();
+  await expect(suggestions(page)).toHaveCount(0);
+  await expectEssay(page, "The cat sat.");
+  await expect(page.locator(".sugg-ins")).toHaveCount(0);
+  await expect(page.getByTestId("declined")).toContainText("You declined it: It was a cat, really.");
+
+  // Mom sees why, out of the text, and puts it back with a note.
+  const waiting = mom.getByTestId("declined");
+  await expect(waiting).toContainText("The writer declined it: It was a cat, really.");
+  await expect(mom.locator(".sugg-ins")).toHaveCount(0);
+  await waiting.getByRole("button", { name: "Put back" }).click();
+  await mom.getByLabel(/Why it should go in/).fill("Your grandma's dog, though!");
+  await waiting.getByRole("button", { name: "Put back" }).click();
+  await expect(mom.getByTestId("declined")).toHaveCount(0);
+
+  // Back in the student's essay, with both sides beside it.
+  await expect(suggestions(page)).toHaveCount(1);
+  await expect(page.getByTestId("declined")).toHaveCount(0);
+  await expect(suggestions(page).getByTestId("suggestion-talk")).toContainText("You declined it: It was a cat, really.");
+  await expect(suggestions(page).getByTestId("suggestion-talk")).toContainText("Mom put it back: Your grandma's dog, though!");
+
+  // Declined again; this time Mom withdraws it, and it's gone for both.
+  await suggestions(page).getByRole("button", { name: "Decline" }).click();
+  await page.getByLabel(/Why\? \(optional/).fill("Still a cat.");
+  await suggestions(page).getByRole("button", { name: "Decline" }).click();
+  await expect(mom.getByTestId("declined")).toContainText("Still a cat.");
+  await mom.getByTestId("declined").getByRole("button", { name: "Withdraw" }).click();
+  await expect(mom.getByTestId("declined")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("declined")).toHaveCount(0);
+  await expect(suggestions(page)).toHaveCount(0);
+  await expectEssay(page, "The cat sat.");
 });
 
 test("suggesting into an empty piece, then accepting it", async ({ page, browser }) => {

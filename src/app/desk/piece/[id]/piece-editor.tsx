@@ -147,6 +147,8 @@ interface Act {
   at: number;
   /** What was deleted or withdrawn, to put back. */
   row?: Suggestion;
+  /** A decline's reason, before and after it ("" for none). */
+  reason?: { before: string; after: string };
 }
 
 interface Live {
@@ -181,6 +183,8 @@ export function PieceEditor({
   const [loadError, setLoadError] = useState<string | null>(null);
   // The database refused a comment: it hasn't had its update for comments (migration 20261022).
   const [commentsBehind, setCommentsBehind] = useState(false);
+  // It refused a reason for declining: no update for those yet (migration 20261103).
+  const [reasonsBehind, setReasonsBehind] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [title, setTitle] = useState(piece.title);
   const [prompt, setPrompt] = useState(piece.prompt);
@@ -319,7 +323,9 @@ export function PieceEditor({
       readOnly: role !== "owner" && role !== "edit",
       onStatus: (st) => alive && setStatus(st),
     });
-    const backend = new SupabaseSuggestionBackend(supabase, { onBehind: () => alive && setCommentsBehind(true) });
+    const backend = new SupabaseSuggestionBackend(supabase, {
+      onBehind: (what) => alive && (what === "reason" ? setReasonsBehind(true) : setCommentsBehind(true)),
+    });
     const store = new SuggestionStore(piece.id, backend, storage, clientId);
     const person: Person = { name: me.name, color: colorFor(me.id), role };
     const channel = new PieceChannel(supabase, piece.id, sync.doc, person, {
@@ -661,6 +667,11 @@ export function PieceEditor({
                 : "Comments can't be saved yet: this desk needs an update from its owner. Yours are kept on this device and sent once it's done."}
             </p>
           )}
+          {reasonsBehind && (
+            <p className="mb-2 rounded-md border border-warn/40 bg-warn-soft px-2 py-1 text-xs text-warn" role="alert" data-testid="reasons-behind">
+              Declined, but without your reason: your desk&apos;s database needs its latest update (run supabase/setup.sql in Supabase) to keep reasons.
+            </p>
+          )}
           {live && editor ? (
             <SuggestionsPanel live={live} editor={editor} role={role} me={me.id} draft={draft} onDraftDone={endComment} />
           ) : (
@@ -884,6 +895,88 @@ function SuggestionText({ s }: { s: Suggestion }) {
   );
 }
 
+/**
+ * What was said about a suggestion: why the writer declined it, and the suggester's note on
+ * putting it back. Nothing when it was never declined with a reason.
+ */
+function Talk({ s, role }: { s: Suggestion; role: Role }) {
+  const reason = s.decline_reason?.trim();
+  if (!reason) return null;
+  const again = s.status === "open";
+  const note = s.again_note?.trim();
+  return (
+    <div className="mt-1.5 flex flex-col gap-1 border-l-2 border-line pl-2 text-xs" data-testid="suggestion-talk">
+      <p className="break-words whitespace-pre-wrap">
+        <span className="font-medium">{role === "owner" ? "You declined it" : "The writer declined it"}:</span> {reason}
+      </p>
+      {again && (
+        <p className="break-words whitespace-pre-wrap">
+          <span className="font-medium">{s.author_name || "They"} put it back{note ? ":" : "."}</span>
+          {note && ` ${note}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A few optional words, then the button (Ctrl+Enter also sends it; Esc goes back). */
+function NoteForm({
+  id,
+  label,
+  placeholder,
+  submit,
+  onSubmit,
+  onCancel,
+}: {
+  id: string;
+  label: string;
+  placeholder: string;
+  submit: string;
+  onSubmit: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => box.current?.focus({ preventScroll: true }), []);
+  return (
+    <form
+      className="mt-2 flex flex-col gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(text.trim());
+      }}
+    >
+      <label htmlFor={id} className="text-xs text-muted">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        ref={box}
+        className="field min-h-14 w-full resize-y text-sm"
+        rows={2}
+        maxLength={1000}
+        value={text}
+        placeholder={placeholder}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onSubmit(text.trim());
+          } else if (e.key === "Escape") onCancel();
+        }}
+      />
+      <div className="flex gap-2">
+        <button type="submit" className="btn btn-primary">
+          {submit}
+        </button>
+        <button type="button" className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 const CARD: Record<Suggestion["kind"], string> = {
   insert: "border-add/40 bg-add-soft",
   delete: "border-danger/40 bg-danger-soft",
@@ -1080,6 +1173,15 @@ function SuggestionsPanel({
     () => store.open(),
     () => store.open(),
   );
+  // Declined with a reason: out of the text, waiting here for the suggester.
+  const declined = useSyncExternalStore(
+    (fn) => store.subscribe(fn),
+    () => store.declined(),
+    () => store.declined(),
+  );
+  // A card asking for a few words: the student's reason for declining, or the suggester's note on
+  // putting it back.
+  const [asking, setAsking] = useState<{ id: string; what: "decline" | "again" } | null>(null);
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
   useEffect(() => {
     if (!undo) return;
@@ -1100,7 +1202,7 @@ function SuggestionsPanel({
     if (a.status === "removed") store.bringBack(a.row!);
     else {
       if (a.changesText) editor.commands.undo();
-      store.resolve(a.id, "open");
+      store.resolve(a.id, "open", a.reason?.before);
     }
     undone.current.push(a);
     setUndo(null);
@@ -1111,7 +1213,7 @@ function SuggestionsPanel({
     if (a.status === "removed") store.remove(a.id, { record: false });
     else {
       if (a.changesText) editor.commands.redo();
-      store.resolve(a.id, a.status);
+      store.resolve(a.id, a.status, a.reason?.after);
     }
     done.current.push(a);
   };
@@ -1169,7 +1271,7 @@ function SuggestionsPanel({
 
   // In the order they come in the essay (where two start at the same place, the older first);
   // ones whose words are gone go last. A comment being written sits among them, at its words.
-  const placed = [...open, ...(draft ? [draft] : [])]
+  const placed = [...open, ...declined, ...(draft ? [draft] : [])]
     .map((s, i) => {
       const r = resolveSuggestion(editor.state, s);
       return { s, r, i, pos: r.from ?? r.at ?? Number.MAX_SAFE_INTEGER };
@@ -1295,9 +1397,31 @@ function SuggestionsPanel({
   }
 
   const comments = open.filter((s) => s.kind === "comment").length;
-  const counts = [open.length - comments ? `${open.length - comments} suggestion${open.length - comments === 1 ? "" : "s"}` : "", comments ? `${comments} comment${comments === 1 ? "" : "s"}` : ""]
+  const counts = [
+    open.length - comments ? `${open.length - comments} suggestion${open.length - comments === 1 ? "" : "s"}` : "",
+    comments ? `${comments} comment${comments === 1 ? "" : "s"}` : "",
+    declined.length ? `${declined.length} declined` : "",
+  ]
     .filter(Boolean)
     .join(", ");
+  /** Decline, with the reason the student gave ("" for none: then it leaves the margin too). */
+  const decline = (s: Suggestion, reason?: string) => {
+    const before = editor.state.doc;
+    const why = reason?.trim();
+    store.resolve(s.id, "declined", why);
+    did({
+      label: why ? "Declined, with your reason." : "Declined.",
+      id: s.id,
+      status: "declined",
+      changesText: false,
+      before,
+      ...(why === undefined ? {} : { reason: { before: s.decline_reason ?? "", after: why } }),
+    });
+    setAsking(null);
+    backToEssay();
+  };
+  /** Mine, as a person (the student's own in Suggesting mode, or a suggester's). */
+  const mineAsPerson = (s: Suggestion) => s.source === "person" && s.author_id === me;
   return (
     <div className="flex h-full flex-col">
       {/* The heading follows the essay down; the cards stay beside their words. */}
@@ -1390,6 +1514,87 @@ function SuggestionsPanel({
               </li>
             );
           }
+          if (s.status === "declined") {
+            const suggester = role !== "owner" && role !== "view" && mineAsPerson(s);
+            return (
+              <li
+                key={s.id}
+                data-card={s.id}
+                className={`rounded-md border border-dashed border-line bg-bg p-2 text-sm ${CARD_AT}`}
+                style={spot(s.id)}
+                data-testid="declined"
+              >
+                <p className="mb-1 text-xs text-muted">
+                  <span className="font-medium text-ink">Declined</span> · {VERB[s.kind]} · {s.author_name || "Someone"}
+                  {s.source === "ai" && " · AI"}
+                  {r.gone && " · its text is gone"}
+                </p>
+                <div className="opacity-70">
+                  <SuggestionText s={s} />
+                </div>
+                <Talk s={s} role={role} />
+                {asking?.id === s.id && asking.what === "again" ? (
+                  <NoteForm
+                    id={`again-${s.id}`}
+                    label="Why it should go in (optional: the writer will see it)"
+                    placeholder="Say why (or leave it empty)"
+                    submit="Put back"
+                    onSubmit={(note) => {
+                      store.putBack(s.id, note);
+                      setAsking(null);
+                      backToEssay();
+                    }}
+                    onCancel={() => setAsking(null)}
+                  />
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {suggester && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn"
+                          title="Back in the essay as it was, for the writer to accept or decline again"
+                          disabled={r.gone && s.kind !== "insert"}
+                          onClick={() => setAsking({ id: s.id, what: "again" })}
+                        >
+                          Put back
+                        </button>
+                        <button type="button" className="btn" onClick={() => store.remove(s.id, { record: false })}>
+                          Withdraw
+                        </button>
+                      </>
+                    )}
+                    {role === "owner" && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn"
+                          title="Back in the essay, to accept or decline"
+                          onClick={() => {
+                            store.resolve(s.id, "open", "");
+                            backToEssay();
+                          }}
+                        >
+                          Reopen
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          title="Take it, and your reason, off the margin"
+                          onClick={() => {
+                            store.resolve(s.id, "declined", "");
+                            backToEssay();
+                          }}
+                        >
+                          Dismiss
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          }
           return (
             <li
               key={s.id}
@@ -1416,55 +1621,63 @@ function SuggestionsPanel({
                   </span>
                 )}
               </button>
+              <Talk s={s} role={role} />
               {problem?.id === s.id && (
                 <p className="mt-1 text-xs text-danger" role="alert">
                   {problem.text}
                 </p>
               )}
-              <div className="mt-2 flex gap-2">
-                {role === "owner" && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={r.gone && s.kind !== "insert"}
-                      onClick={() => {
-                        const before = editor.state.doc;
-                        // Its own step in the essay's undo, apart from typing just before it.
-                        undoManager()?.stopCapturing();
-                        // Only marked accepted once the essay has really changed.
-                        if (!acceptInto(editor.view, s) || editor.state.doc.eq(before)) {
-                          console.warn("Accepting a suggestion changed nothing", { kind: s.kind, resolved: { from: r.from, to: r.to, at: r.at, stale: r.stale, gone: r.gone }, quote: s.quote, body: s.body });
-                          setProblem({ id: s.id, text: "This one couldn't be put in: its words may have changed since. Make the change by hand, or decline it." });
-                          return;
-                        }
-                        store.resolve(s.id, "accepted");
-                        did({ label: "Accepted.", id: s.id, status: "accepted", changesText: true, before });
-                        backToEssay();
-                      }}
-                    >
-                      Accept
+              {asking?.id === s.id && asking.what === "decline" ? (
+                <NoteForm
+                  id={`decline-${s.id}`}
+                  label={`Why? (optional: ${s.source === "ai" ? s.author_name || "the assistant" : s.author_name || "they"} will see it)`}
+                  placeholder="Say why, so they know (or leave it empty)"
+                  submit="Decline"
+                  onSubmit={(why) => decline(s, why)}
+                  onCancel={() => setAsking(null)}
+                />
+              ) : (
+                <div className="mt-2 flex gap-2">
+                  {role === "owner" && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={r.gone && s.kind !== "insert"}
+                        onClick={() => {
+                          const before = editor.state.doc;
+                          // Its own step in the essay's undo, apart from typing just before it.
+                          undoManager()?.stopCapturing();
+                          // Only marked accepted once the essay has really changed.
+                          if (!acceptInto(editor.view, s) || editor.state.doc.eq(before)) {
+                            console.warn("Accepting a suggestion changed nothing", { kind: s.kind, resolved: { from: r.from, to: r.to, at: r.at, stale: r.stale, gone: r.gone }, quote: s.quote, body: s.body });
+                            setProblem({ id: s.id, text: "This one couldn't be put in: its words may have changed since. Make the change by hand, or decline it." });
+                            return;
+                          }
+                          store.resolve(s.id, "accepted");
+                          did({ label: "Accepted.", id: s.id, status: "accepted", changesText: true, before });
+                          backToEssay();
+                        }}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        // The student's own needs no reason; anyone else's asks for one (optional).
+                        onClick={() => (mineAsPerson(s) ? decline(s) : setAsking({ id: s.id, what: "decline" }))}
+                      >
+                        Decline
+                      </button>
+                    </>
+                  )}
+                  {role !== "owner" && role !== "view" && s.author_id === me && (
+                    <button type="button" className="btn" onClick={() => takeAway(s, "Withdrawn.")}>
+                      Withdraw
                     </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        const before = editor.state.doc;
-                        store.resolve(s.id, "declined");
-                        did({ label: "Declined.", id: s.id, status: "declined", changesText: false, before });
-                        backToEssay();
-                      }}
-                    >
-                      Decline
-                    </button>
-                  </>
-                )}
-                {role !== "owner" && role !== "view" && s.author_id === me && (
-                  <button type="button" className="btn" onClick={() => takeAway(s, "Withdrawn.")}>
-                    Withdraw
-                  </button>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

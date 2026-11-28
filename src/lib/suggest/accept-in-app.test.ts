@@ -16,7 +16,7 @@ import { SuggestionStore, type Suggestion, type SuggestionBackend } from "./stor
  * other plugins the essay has, in Editing and in Suggesting mode. The text must change.
  */
 
-const backend: SuggestionBackend = { list: async () => [], put: async () => "ok", remove: async () => "ok", resolve: async () => "ok" };
+const backend: SuggestionBackend = { list: async () => [], put: async () => "ok", remove: async () => "ok", resolve: async () => "ok", putBack: async () => "ok" };
 
 const editors: Editor[] = [];
 afterEach(() => editors.splice(0).forEach((e) => e.destroy()));

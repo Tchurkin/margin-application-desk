@@ -47,15 +47,22 @@ class FakeBackend implements SuggestionBackend {
   async remove(id: string): Promise<BackendResult> {
     await this.wait();
     const cur = this.rows.get(id);
-    if (cur && cur.status !== "open") return "rejected";
+    if (cur && cur.status === "accepted") return "rejected";
     this.rows.delete(id);
     return "ok";
   }
-  async resolve(id: string, status: SuggestionStatus): Promise<BackendResult> {
+  async resolve(id: string, status: SuggestionStatus, reason?: string): Promise<BackendResult> {
     await this.wait();
     const cur = this.rows.get(id);
     if (!cur) return "rejected";
-    this.rows.set(id, { ...cur, status });
+    this.rows.set(id, { ...cur, status, ...(reason === undefined ? {} : { decline_reason: reason }) });
+    return "ok";
+  }
+  async putBack(id: string, note: string): Promise<BackendResult> {
+    await this.wait();
+    const cur = this.rows.get(id);
+    if (!cur || cur.status !== "declined") return "rejected";
+    this.rows.set(id, { ...cur, status: "open", again_note: note });
     return "ok";
   }
 }
@@ -253,5 +260,56 @@ describe("SuggestionStore", () => {
     st.applyRemoteDelete(s.id);
     expect(st.open()).toHaveLength(0);
     expect(events).toBe(2);
+  });
+
+  it("declined with a reason, it leaves the text but waits in the margin; put back, it's open again with both", async () => {
+    const be = new FakeBackend();
+    const s = sugg({ body: "from mom" });
+    be.rows.set(s.id, s);
+    const student = new SuggestionStore("p", be, new MemoryStorage(), "owner", { flushDelayMs: 0 });
+    await student.start();
+    student.resolve(s.id, "declined", "I want to keep my own opening.");
+    expect(student.open()).toHaveLength(0);
+    expect(student.declined().map((x) => x.decline_reason)).toEqual(["I want to keep my own opening."]);
+    await student.flush();
+    expect(be.rows.get(s.id)).toMatchObject({ status: "declined", decline_reason: "I want to keep my own opening." });
+
+    const mom = new SuggestionStore("p", be, new MemoryStorage(), "mom", { flushDelayMs: 0 });
+    await mom.start();
+    mom.applyRemote(be.rows.get(s.id)!);
+    expect(mom.declined()).toHaveLength(1);
+    mom.putBack(s.id, "  It answers the prompt better.  ");
+    expect(mom.declined()).toHaveLength(0);
+    expect(mom.open()[0]).toMatchObject({ status: "open", decline_reason: "I want to keep my own opening.", again_note: "It answers the prompt better." });
+    await mom.flush();
+    student.applyRemote(be.rows.get(s.id)!);
+    expect(student.open()[0]).toMatchObject({ again_note: "It answers the prompt better." });
+  });
+
+  it("declined without a reason (or the reason taken away), it leaves the margin too", async () => {
+    const be = new FakeBackend();
+    const st = new SuggestionStore("p", be, new MemoryStorage(), "owner", { flushDelayMs: 0 });
+    await st.start();
+    const a = sugg({ body: "a" });
+    const b = sugg({ body: "b" });
+    st.applyRemote(a);
+    st.applyRemote(b);
+    st.resolve(a.id, "declined", "");
+    st.resolve(b.id, "declined", "Too long.");
+    expect(st.declined().map((x) => x.id)).toEqual([b.id]);
+    st.resolve(b.id, "declined", "");
+    expect(st.declined()).toHaveLength(0);
+  });
+
+  it("the suggester can withdraw one that was declined", async () => {
+    const be = new FakeBackend();
+    const s = sugg({ body: "x", status: "declined", decline_reason: "No." });
+    be.rows.set(s.id, s);
+    const mom = new SuggestionStore("p", be, new MemoryStorage(), "mom", { flushDelayMs: 0 });
+    await mom.start();
+    mom.remove(s.id, { record: false });
+    await mom.flush();
+    expect(be.rows.has(s.id)).toBe(false);
+    expect(mom.declined()).toHaveLength(0);
   });
 });
