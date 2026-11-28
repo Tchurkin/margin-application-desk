@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { DeclinedNotice } from "@/components/declined-notice";
 import { DeskNav } from "@/components/desk-nav";
+import { SuggesterNotice } from "@/components/suggester-notice";
 import { requireDeskAccess } from "@/lib/supabase/server";
 
 /** A desk someone shared: its Board, Write and Strategy pages (the student's Profile, Counselor and Settings stay theirs). */
@@ -26,8 +26,8 @@ export default async function SharedLayout(props: LayoutProps<"/shared/[deskId]"
         </span>
       </header>
       <div className="desk-page flex-1">{props.children}</div>
-      {/* Their suggestions the student declined and said why. */}
-      {(role === "suggest" || role === "edit") && <DeclinedNotice deskId={deskId} userId={userId} base={base} />}
+      {/* News about their suggestions: declined with a reason, or replied to. */}
+      {(role === "suggest" || role === "edit") && <SuggesterNotice deskId={deskId} userId={userId} ownerId={desk.owner_id} base={base} />}
     </div>
   );
 }

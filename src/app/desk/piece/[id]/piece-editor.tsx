@@ -26,6 +26,7 @@ import { Rewrites } from "@/lib/editor/rewrites";
 import { acceptInto, commentOn, DIRECT_EDIT, liveSelection, resolveSuggestion, suggestKey, suggestPlugin, type SuggestMode } from "@/lib/suggest/plugin";
 import { SuggestionStore, type Suggestion } from "@/lib/suggest/store";
 import { SupabaseSuggestionBackend } from "@/lib/suggest/supabase-backend";
+import { REPLY_MAX, useReplies, type Reply } from "@/lib/suggest/replies";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { safeLocalStorage, tabClientId } from "@/lib/sync/client-id";
 import { PieceSync, type SyncStatus } from "@/lib/sync/piece-sync";
@@ -673,7 +674,7 @@ export function PieceEditor({
             </p>
           )}
           {live && editor ? (
-            <SuggestionsPanel live={live} editor={editor} role={role} me={me.id} draft={draft} onDraftDone={endComment} />
+            <SuggestionsPanel live={live} editor={editor} role={role} me={me.id} myName={me.name} pieceId={piece.id} draft={draft} onDraftDone={endComment} />
           ) : (
             <p className="text-sm text-muted">Suggestions appear here.</p>
           )}
@@ -925,6 +926,8 @@ function NoteForm({
   label,
   placeholder,
   submit,
+  required,
+  maxLength = 1000,
   onSubmit,
   onCancel,
 }: {
@@ -932,6 +935,9 @@ function NoteForm({
   label: string;
   placeholder: string;
   submit: string;
+  /** Some words are needed (a reply); otherwise they're optional. */
+  required?: boolean;
+  maxLength?: number;
   onSubmit: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -954,7 +960,8 @@ function NoteForm({
         ref={box}
         className="field min-h-14 w-full resize-y text-sm"
         rows={2}
-        maxLength={1000}
+        maxLength={maxLength}
+        required={required}
         value={text}
         placeholder={placeholder}
         onChange={(e) => setText(e.target.value)}
@@ -966,7 +973,7 @@ function NoteForm({
         }}
       />
       <div className="flex gap-2">
-        <button type="submit" className="btn btn-primary">
+        <button type="submit" className="btn btn-primary" disabled={required && !text.trim()}>
           {submit}
         </button>
         <button type="button" className="btn" onClick={onCancel}>
@@ -974,6 +981,37 @@ function NoteForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/** What people said under a suggestion or comment, oldest first; each can delete their own. */
+function ReplyList({ list, me, onDelete }: { list: Reply[] | undefined; me: string; onDelete?: (id: string) => void }) {
+  if (!list?.length) return null;
+  return (
+    <ul className="mt-1.5 flex flex-col gap-1 border-l-2 border-accent/40 pl-2 text-xs" aria-label="Replies" data-testid="replies">
+      {list.map((r) => {
+        const mine = r.source === "person" && r.author_id === me;
+        return (
+          <li key={r.id} className="group break-words whitespace-pre-wrap" data-testid="reply">
+            <span className="font-medium">
+              {mine ? "You" : r.author_name || "Someone"}
+              {r.source === "ai" && " (AI)"}:
+            </span>{" "}
+            {r.body}
+            {mine && onDelete && (
+              <button
+                type="button"
+                className="ml-1.5 text-muted underline underline-offset-2 hover:text-ink"
+                aria-label="Delete your reply"
+                onClick={() => onDelete(r.id)}
+              >
+                Delete
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -1155,6 +1193,8 @@ function SuggestionsPanel({
   editor,
   role,
   me,
+  myName,
+  pieceId,
   draft,
   onDraftDone,
 }: {
@@ -1162,6 +1202,8 @@ function SuggestionsPanel({
   editor: Editor;
   role: Role;
   me: string;
+  myName: string;
+  pieceId: string;
   /** A comment being written, if any. */
   draft: Suggestion | null;
   onDraftDone: () => void;
@@ -1179,9 +1221,12 @@ function SuggestionsPanel({
     () => store.declined(),
     () => store.declined(),
   );
-  // A card asking for a few words: the student's reason for declining, or the suggester's note on
-  // putting it back.
-  const [asking, setAsking] = useState<{ id: string; what: "decline" | "again" } | null>(null);
+  // A card asking for a few words: the student's reason for declining, the suggester's note on
+  // putting it back, or a reply from anyone.
+  const [asking, setAsking] = useState<{ id: string; what: "decline" | "again" | "reply" } | null>(null);
+  const replies = useReplies(pieceId, useMemo(() => ({ id: me, name: myName }), [me, myName]));
+  // Anyone who can suggest can reply, once the database has replies.
+  const canReply = role !== "view" && replies.ready === true;
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
   useEffect(() => {
     if (!undo) return;
@@ -1422,6 +1467,47 @@ function SuggestionsPanel({
   };
   /** Mine, as a person (the student's own in Suggesting mode, or a suggester's). */
   const mineAsPerson = (s: Suggestion) => s.source === "person" && s.author_id === me;
+  const replying = (s: Suggestion) => asking?.id === s.id && asking.what === "reply";
+  const replyButton = (s: Suggestion) =>
+    canReply && (
+      <button
+        type="button"
+        className="btn"
+        title="Say something about it, without accepting or declining it"
+        onClick={() => {
+          replies.clearProblem();
+          setAsking({ id: s.id, what: "reply" });
+        }}
+      >
+        Reply
+      </button>
+    );
+  const replyForm = (s: Suggestion) => (
+    <NoteForm
+      id={`reply-${s.id}`}
+      label="Reply (everyone on the desk sees it)"
+      placeholder={role === "owner" ? "Ask, explain, or talk it over" : "Ask, explain, or answer"}
+      submit="Reply"
+      required
+      maxLength={REPLY_MAX}
+      onSubmit={(text) => {
+        if (!text) return;
+        setAsking(null);
+        void replies.send(s.id, text);
+      }}
+      onCancel={() => setAsking(null)}
+    />
+  );
+  const thread = (s: Suggestion) => (
+    <>
+      <ReplyList list={replies.bySuggestion.get(s.id)} me={me} onDelete={role !== "view" ? replies.remove : undefined} />
+      {replies.problem?.suggestionId === s.id && (
+        <p className="mt-1 text-xs text-danger" role="alert">
+          {replies.problem.text}
+        </p>
+      )}
+    </>
+  );
   return (
     <div className="flex h-full flex-col">
       {/* The heading follows the essay down; the cards stay beside their words. */}
@@ -1490,27 +1576,33 @@ function SuggestionsPanel({
                     {s.body}
                   </span>
                 </button>
-                <div className="mt-2 flex gap-2">
-                  {role === "owner" && (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        const before = editor.state.doc;
-                        store.resolve(s.id, "accepted");
-                        did({ label: "Resolved.", id: s.id, status: "accepted", changesText: false, before });
-                        backToEssay();
-                      }}
-                    >
-                      Resolve
-                    </button>
-                  )}
-                  {role !== "view" && s.author_id === me && (
-                    <button type="button" className="btn" onClick={() => takeAway(s, "Deleted.")}>
-                      Delete
-                    </button>
-                  )}
-                </div>
+                {thread(s)}
+                {replying(s) ? (
+                  replyForm(s)
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {role === "owner" && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          const before = editor.state.doc;
+                          store.resolve(s.id, "accepted");
+                          did({ label: "Resolved.", id: s.id, status: "accepted", changesText: false, before });
+                          backToEssay();
+                        }}
+                      >
+                        Resolve
+                      </button>
+                    )}
+                    {role !== "view" && s.author_id === me && (
+                      <button type="button" className="btn" onClick={() => takeAway(s, "Deleted.")}>
+                        Delete
+                      </button>
+                    )}
+                    {replyButton(s)}
+                  </div>
+                )}
               </li>
             );
           }
@@ -1533,7 +1625,10 @@ function SuggestionsPanel({
                   <SuggestionText s={s} />
                 </div>
                 <Talk s={s} role={role} />
-                {asking?.id === s.id && asking.what === "again" ? (
+                {thread(s)}
+                {replying(s) ? (
+                  replyForm(s)
+                ) : asking?.id === s.id && asking.what === "again" ? (
                   <NoteForm
                     id={`again-${s.id}`}
                     label="Why it should go in (optional: the writer will see it)"
@@ -1590,6 +1685,7 @@ function SuggestionsPanel({
                         </button>
                       </>
                     )}
+                    {replyButton(s)}
                   </div>
                 )}
               </li>
@@ -1622,6 +1718,7 @@ function SuggestionsPanel({
                 )}
               </button>
               <Talk s={s} role={role} />
+              {thread(s)}
               {problem?.id === s.id && (
                 <p className="mt-1 text-xs text-danger" role="alert">
                   {problem.text}
@@ -1636,8 +1733,10 @@ function SuggestionsPanel({
                   onSubmit={(why) => decline(s, why)}
                   onCancel={() => setAsking(null)}
                 />
+              ) : replying(s) ? (
+                replyForm(s)
               ) : (
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   {role === "owner" && (
                     <>
                       <button
@@ -1676,6 +1775,7 @@ function SuggestionsPanel({
                       Withdraw
                     </button>
                   )}
+                  {replyButton(s)}
                 </div>
               )}
             </li>

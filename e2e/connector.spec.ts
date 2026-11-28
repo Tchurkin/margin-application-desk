@@ -188,6 +188,41 @@ test("the AI reads why the student declined, puts its suggestion back with a not
   await writer.close();
 });
 
+test("the AI reads the replies under a suggestion and replies itself, without deciding on it", async ({ page }) => {
+  await signUp(page, "connreply");
+  await addCollege(page, "Reply College");
+  const pieceId = await addPiece(page, "Why us", 500);
+  await write(page, "The cat sat on the mat.");
+  const client = await connect(await makeConnector(page, { essays: "suggest" }));
+  expect((await call(client, "suggest_edits", { piece_id: pieceId, edits: [{ find: "sat", replace_with: "slept", reason: "Stronger verb." }] })).isError).toBe(false);
+
+  // The student asks about it, without accepting or declining.
+  await page.reload();
+  const s = page.getByTestId("suggestion");
+  await s.getByRole("button", { name: "Reply", exact: true }).click();
+  await page.getByLabel(/^Reply/).fill("Why slept?");
+  await s.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(s.getByTestId("reply")).toContainText("You: Why slept?");
+
+  const read = await call(client, "read_piece", { piece_id: pieceId });
+  expect(read.text).toContain("    - The student: Why slept?");
+  const id = read.text.match(/Yours \[suggestion_id: ([0-9a-f-]{36})\]/)![1];
+  const replied = await call(client, "reply_to_suggestions", { piece_id: pieceId, replies: [{ suggestion_id: id, text: "It's more vivid than sat." }] });
+  expect(replied.text).toContain("Replied under 1 suggestion");
+  // Live in the margin, and the suggestion still waits to be accepted or declined.
+  await expect(s.getByTestId("reply").nth(1)).toContainText("Claude (AI): It's more vivid than sat.");
+  await expect(s.getByRole("button", { name: "Accept" })).toBeVisible();
+  expect((await call(client, "read_piece", { piece_id: pieceId })).text).toContain("    - You: It's more vivid than sat.");
+
+  // Once it's accepted, there's nothing to reply under.
+  await s.getByRole("button", { name: "Accept" }).click();
+  await expect(s).toHaveCount(0);
+  await expect
+    .poll(async () => (await call(client, "reply_to_suggestions", { piece_id: pieceId, replies: [{ suggestion_id: id, text: "Thanks!" }] })).text)
+    .toContain("No reply went on");
+  await client.close();
+});
+
 test("the AI writes, edits and adds pieces directly; the old text stays in History", async ({ page }) => {
   await signUp(page, "connwrite");
   await addCollege(page, "Strict College");

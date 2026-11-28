@@ -90,6 +90,7 @@ const DOING: Record<string, (piece: string) => string> = {
   suggest_edits: (p) => (p ? `suggesting edits to “${p}”` : "suggesting edits"),
   comment_on_piece: (p) => (p ? `commenting on “${p}”` : "commenting"),
   withdraw_suggestions: (p) => (p ? `withdrawing suggestions on “${p}”` : "withdrawing suggestions"),
+  reply_to_suggestions: (p) => (p ? `replying under suggestions on “${p}”` : "replying under suggestions"),
   put_back_suggestions: (p) => (p ? `answering why you declined suggestions on “${p}”` : "answering why you declined suggestions"),
   decline_suggestions: (p) => (p ? `declining suggestions on “${p}”` : "declining suggestions"),
   write_piece: (p) => (p ? `writing “${p}”` : "writing"),

@@ -22,6 +22,7 @@ export const INSTRUCTIONS = `You are connected to a high school student's Averag
 You can work in two ways; follow what the student asks for:
 - Suggest: suggest_edits puts proposed changes on their desk as suggestions they accept or decline one by one. Use it when they want feedback, a review, or edits they will go through themselves. comment_on_piece leaves comments on specific words, in the margin beside them, for feedback that isn't a specific change. withdraw_suggestions takes back your own suggestions and comments the student hasn't resolved yet (read_piece lists them with their ids), for example when they ask you to, or before suggesting a better version.
 - When the student declines a suggestion they can say why: it leaves the essay and waits in the margin with their reason, and read_piece shows it. For one of yours, answer the reason: put_back_suggestions puts it back as it was with a note on why it should go in (only when you have a real answer), or withdraw_suggestions takes it away (best when they're right; you can suggest something better instead). When the student asks you to decline suggestions for them (anyone's), decline_suggestions does it, with the reason they give, which the suggester reads.
+- Anyone on the desk can reply under a suggestion or comment to talk it over without accepting or declining it, and read_piece shows the replies beneath each. reply_to_suggestions replies under any of them (yours or anyone's): to answer a question about one of yours, explain it, or pass on what the student asked you to say. Read the replies before suggesting again, and don't reply just to repeat a suggestion.
 - Write: write_piece drafts or replaces a whole piece, and edit_piece applies specific changes directly. Use these when they ask you to draft, rewrite, or just make the changes (for example, "draft all my supplementals so I can go through them"). Before any direct write, the desk saves the current text in the piece's History, so the student can always restore it.
 You can also set up and manage the whole desk:
 - When the student gives you a list of colleges, look up each one's application system, round, deadlines and current supplemental essay prompts with word limits (search the web if you can; say which details you couldn't confirm), then call set_up_colleges once with all of them. It adds each college with a piece for every prompt, and never duplicates a college or piece already on the desk.
@@ -205,6 +206,27 @@ interface SuggestionInfo {
   decline_reason?: string;
   again_note?: string;
   mine?: boolean;
+  /** Migration 20261104. */
+  replies?: ReplyInfo[];
+}
+
+interface ReplyInfo {
+  author: string;
+  source: string;
+  body: string;
+  /** Written by the student. */
+  student?: boolean;
+  /** Written by this assistant. */
+  mine?: boolean;
+}
+
+/** The replies under a suggestion, indented beneath it. */
+function replyLines(s: SuggestionInfo): string[] {
+  if (!s.replies?.length) return [];
+  return [
+    "  Replies:",
+    ...s.replies.map((r) => `    - ${r.mine ? "You" : r.student ? "The student" : `${r.author || "Someone"}${r.source === "ai" ? " (AI)" : ""}`}: ${r.body}`),
+  ];
 }
 
 /** What a suggestion does, in a line. */
@@ -344,6 +366,7 @@ export function renderPiece(p: PieceInfo, body: string): string {
         lines.push(`  The student declined it before, saying: ${s.decline_reason}`);
         lines.push(s.again_note ? `  It was put back with: ${s.again_note}` : "  It was put back, with no note.");
       }
+      lines.push(...replyLines(s));
     }
   }
   const declined = p.declined_suggestions ?? [];
@@ -355,7 +378,7 @@ export function renderPiece(p: PieceInfo, body: string): string {
         ? "Yours are marked: answer the reason. put_back_suggestions puts one back as it was, with a note on why it should go in (only if you have a real answer); withdraw_suggestions takes it away."
         : "Each suggester can put theirs back with a note, or withdraw it.",
     );
-    for (const s of declined) lines.push(suggestionLine(s), `  Declined, because: ${s.decline_reason}`);
+    for (const s of declined) lines.push(suggestionLine(s), `  Declined, because: ${s.decline_reason}`, ...replyLines(s));
   }
   return lines.join("\n");
 }
@@ -689,6 +712,52 @@ export function registerTools(server: McpServer, token: string) {
         const missed = n < suggestions.length ? ` ${suggestions.length - n} of those weren't yours, or weren't declined, so they stay as they are.` : "";
         return {
           content: [{ type: "text", text: n ? `Put ${n} back in the essay, for the student to accept or decline again.${missed}` : `Nothing was put back.${missed}` }],
+          isError: n === 0,
+        };
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "reply_to_suggestions",
+    {
+      title: "Reply under suggestions",
+      description:
+        "Reply under suggestions and comments on a piece (yours or anyone's), to talk one over without accepting or declining it: each named by suggestion_id (from read_piece), with what you say. " +
+        "Everyone on the desk reads replies, beside the suggestion in the margin. Use it to answer a question about one of yours, explain one, or say what the student asked you to tell the suggester. " +
+        "It works on suggestions still in the margin: waiting for the student, or declined with a reason.",
+      inputSchema: z.object({
+        piece_id: pieceId,
+        replies: z
+          .array(
+            z.object({
+              suggestion_id: z.string().uuid().describe("A suggestion_id from read_piece."),
+              text: z.string().min(1).max(2000).describe("The reply, plainly and briefly."),
+            }),
+          )
+          .min(1)
+          .max(100),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ piece_id, replies }) => {
+      const sb = db();
+      try {
+        const { data, error } = await sb.rpc("connector_reply_to_suggestions", {
+          token,
+          piece: piece_id,
+          rows: replies.map((r) => ({ id: r.suggestion_id, body: r.text.trim() })),
+        });
+        if (error) {
+          if (/connector_reply_to_suggestions/.test(error.message)) return fail("This desk can't take replies yet: the site's database needs an update.");
+          return fail(error.message);
+        }
+        const n = data as number;
+        const missed = n < replies.length ? ` ${replies.length - n} of those weren't suggestions in this piece's margin (accepted, declined without a reason, or not on this piece), so they got no reply.` : "";
+        return {
+          content: [{ type: "text", text: n ? `Replied under ${n === 1 ? "1 suggestion" : `${n} suggestions`}.${missed}` : `No reply went on.${missed}` }],
           isError: n === 0,
         };
       } catch (e) {

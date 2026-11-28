@@ -144,6 +144,48 @@ test("replace, delete and decline; the student's text only changes on accept", a
   await expect(suggestions(page)).toHaveCount(1);
 });
 
+test("anyone can reply under a suggestion without deciding on it, and the suggester hears about it", async ({ page, browser }) => {
+  await studentWith(page, "replies", "The cat sat.");
+  const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");
+  await openShared(mom, "Shared essay");
+  await selectWords(mom, "cat");
+  await mom.keyboard.type("dog");
+  await expect(suggestions(page)).toHaveCount(1);
+  // Mom goes back to the Board, where she'll hear about it.
+  const piece = mom.url();
+  await mom.goto(piece.replace(/\/piece\/.*$/, ""));
+  const note = mom.getByTestId("suggester-notice");
+  await expect(note).toHaveAttribute("data-ready", "true");
+
+  // The student asks about it, without accepting or declining.
+  await suggestions(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await page.getByLabel(/^Reply/).fill("Why a dog?");
+  await suggestions(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(suggestions(page).getByTestId("reply")).toContainText("You: Why a dog?");
+  await expect(suggestions(page).getByRole("button", { name: "Accept" })).toBeVisible();
+
+  // Mom hears about it on the Board, and answers in the margin.
+  await expect(note).toContainText("The writer replied to your suggestion on “Shared essay”.", { timeout: 30_000 });
+  await note.getByRole("link", { name: "Open" }).click();
+  await expect(mom).toHaveURL(piece);
+  const card = suggestions(mom);
+  await expect(card.getByTestId("reply")).toContainText("Why a dog?");
+  await expect(note).toBeEmpty();
+  await card.getByRole("button", { name: "Reply", exact: true }).click();
+  await mom.getByLabel(/^Reply/).fill("Grandma's dog!");
+  await card.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(card.getByTestId("reply")).toHaveCount(2);
+  // Live for the student, under the same suggestion.
+  await expect(suggestions(page).getByTestId("reply").nth(1)).toContainText("Mom: Grandma's dog!");
+
+  // Mom deletes hers; it goes for both. The student's stays after a reload.
+  await card.getByRole("button", { name: "Delete your reply" }).click();
+  await expect(card.getByTestId("reply")).toHaveCount(1);
+  await expect(suggestions(page).getByTestId("reply")).toHaveCount(1);
+  await page.reload();
+  await expect(suggestions(page).getByTestId("reply")).toContainText("You: Why a dog?");
+});
+
 test("declined with a reason, it waits in the margin; the suggester puts it back with a note, or withdraws it", async ({ page, browser }) => {
   await studentWith(page, "declinewhy", "The cat sat.");
   const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");
@@ -154,7 +196,7 @@ test("declined with a reason, it waits in the margin; the suggester puts it back
   // Mom goes back to the Board, where she'll hear about it.
   const piece = mom.url();
   await mom.goto(piece.replace(/\/piece\/.*$/, ""));
-  const note = mom.getByTestId("declined-notice");
+  const note = mom.getByTestId("suggester-notice");
   await expect(note).toHaveAttribute("data-ready", "true");
 
   // The student says why.

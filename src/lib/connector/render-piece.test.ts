@@ -70,3 +70,35 @@ describe("read_piece and declined suggestions", () => {
     expect(t).not.toContain("## Declined with a reason");
   });
 });
+
+describe("read_piece and replies", () => {
+  it("shows the replies under each suggestion, saying who wrote them", () => {
+    const replies = [
+      { author: "Testy", source: "person", body: "Why this word?", student: true },
+      { author: "Claude", source: "ai", body: "It's more vivid.", mine: true },
+      { author: "Mom", source: "person", body: "I like it." },
+    ];
+    const t = renderPiece(
+      {
+        ...piece,
+        open_suggestions: [{ ...sugg, id: "s1", replies }],
+        declined_suggestions: [{ ...sugg, id: "s2", decline_reason: "No.", replies: [replies[2]] }],
+      },
+      "The cat sat.",
+    );
+    expect(t).toContain(
+      [
+        '[suggestion_id: s1]: replace "sat" with "slept". Reason: Stronger verb.',
+        "  Replies:",
+        "    - The student: Why this word?",
+        "    - You: It's more vivid.",
+        "    - Mom: I like it.",
+      ].join("\n"),
+    );
+    expect(t).toContain(["Declined, because: No.", "  Replies:", "    - Mom: I like it."].join("\n"));
+  });
+
+  it("shows nothing extra when there are none", () => {
+    expect(renderPiece({ ...piece, open_suggestions: [{ ...sugg, id: "s1", replies: [] }] }, "The cat sat.")).not.toContain("Replies:");
+  });
+});

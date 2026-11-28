@@ -17,12 +17,12 @@ create table if not exists average_app.migrations (version text primary key, nam
 
 do $setup$
 declare
-  names text[] := array['20260923000000_init', '20260924000000_sharing', '20260925000000_connectors', '20260926000000_connector_editing', '20260927000000_connector_manage', '20260928000000_strategy_progress_bridge', '20260929000000_watch_desk', '20260930000000_editing_mode', '20261001000000_permissions_counselor_profile', '20261002000000_counselor_page', '20261003000000_counselor_update', '20261004000000_models', '20261005000000_recommenders', '20261006000000_transcript', '20261007000000_submitted', '20261008000000_trash', '20261009000000_sign_in', '20261010000000_share_password', '20261011000000_password_drop_waits_for_codes', '20261012000000_average_app_name', '20261013000000_share_by_name', '20261014000000_share_join_limits', '20261015000000_profile_files', '20261016000000_desk_presence', '20261017000000_counselor_computers', '20261018000000_counselor_computers_fixes', '20261019000000_shared_ask', '20261020000000_shared_ask_fixes', '20261021000000_shared_notes', '20261022000000_comments', '20261023000000_version_names', '20261024000000_connector_comments', '20261025000000_piece_ratings', '20261026000000_rating_stale_column', '20261027000000_rating_reason_longer', '20261028000000_rating_sounds_ai', '20261029000000_shared_rate_piece', '20261030000000_submit_college_again', '20261031000000_piece_added_order', '20261101000000_order_pieces', '20261102000000_suggest_requests', '20261103000000_decline_reasons'];
+  names text[] := array['20260923000000_init', '20260924000000_sharing', '20260925000000_connectors', '20260926000000_connector_editing', '20260927000000_connector_manage', '20260928000000_strategy_progress_bridge', '20260929000000_watch_desk', '20260930000000_editing_mode', '20261001000000_permissions_counselor_profile', '20261002000000_counselor_page', '20261003000000_counselor_update', '20261004000000_models', '20261005000000_recommenders', '20261006000000_transcript', '20261007000000_submitted', '20261008000000_trash', '20261009000000_sign_in', '20261010000000_share_password', '20261011000000_password_drop_waits_for_codes', '20261012000000_average_app_name', '20261013000000_share_by_name', '20261014000000_share_join_limits', '20261015000000_profile_files', '20261016000000_desk_presence', '20261017000000_counselor_computers', '20261018000000_counselor_computers_fixes', '20261019000000_shared_ask', '20261020000000_shared_ask_fixes', '20261021000000_shared_notes', '20261022000000_comments', '20261023000000_version_names', '20261024000000_connector_comments', '20261025000000_piece_ratings', '20261026000000_rating_stale_column', '20261027000000_rating_reason_longer', '20261028000000_rating_sounds_ai', '20261029000000_shared_rate_piece', '20261030000000_submit_college_again', '20261031000000_piece_added_order', '20261101000000_order_pieces', '20261102000000_suggest_requests', '20261103000000_decline_reasons', '20261104000000_suggestion_replies'];
   marked text[];
   cli text[] := '{}';
   have boolean[];
   -- For each migration, the later ones that change some of the same things, and what.
-  clash jsonb := '{"1":{"2":"function can_read_desk, function can_write_desk, function handle_new_user and 1 more","8":"policy \"add updates\" on piece_updates","9":"policy \"add updates\" on piece_updates","17":"function handle_new_user"},"2":{"3":"function check_suggestion_update","8":"function check_suggestion_update","9":"function can_suggest_desk, function create_share_link","17":"function handle_new_user","18":"function join_desk, function link_info","24":"function can_use_piece_topic","29":"function can_suggest_desk","42":"function check_suggestion_update, policy \"make suggestions\" on suggestions, policy \"withdraw own suggestions\" on suggestions"},"3":{"4":"function connector_add_suggestions","5":"function connector_add_suggestions, function connector_desk","8":"function check_suggestion_update","9":"function connector_add_suggestions, function connector_desk","15":"function connector_desk","20":"function connector_link","32":"function connector_piece","42":"function check_suggestion_update, function connector_piece"},"4":{"5":"function connector_add_suggestions","9":"function connector_add_suggestions, function connector_create_piece, function connector_write"},"5":{"9":"function connector_add_suggestions, function connector_delete_college, function connector_delete_piece and 4 more","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece"},"6":{"12":"function connector_requests","14":"function connector_strategy, function connector_update_academics","27":"function connector_requests","28":"function connector_requests"},"8":{"9":"function can_edit_text, policy \"add updates\" on piece_updates","29":"function can_edit_text","42":"function check_suggestion_update"},"9":{"10":"constraint desk_requests_kind_check, function connector_counselor_poll","11":"function connector_counselor_poll","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check, function connector_profile","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece","20":"function connector_allow","25":"function connector_counselor_poll","26":"function connector_counselor_poll","28":"function connector_counselor_poll","29":"function can_edit_text, function can_suggest_desk","33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"10":{"11":"column connector_links.counselor_remove, function connector_counselor_poll, function connector_counselor_removed","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check","25":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","26":"function connector_counselor_poll, function connector_counselor_removed, function connector_draft_answer and 1 more","28":"function connector_counselor_poll","33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"11":{"12":"function connector_counselor_poll","25":"function connector_counselor_poll","26":"function connector_counselor_poll, function connector_counselor_removed","28":"function connector_counselor_poll"},"12":{"25":"function connector_counselor_poll","26":"function connector_counselor_poll","27":"function connector_requests","28":"function connector_counselor_poll, function connector_requests"},"14":{"33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"15":{"38":"column colleges.submitted_at, function connector_submit_college"},"17":{"19":"trigger forget_unconfirmed_password"},"21":{"22":"function join_desk_by_name, function set_desk_sharing"},"25":{"26":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","27":"function connector_counselor_requests","28":"function connector_counselor_poll, function connector_counselor_requests"},"26":{"28":"function connector_counselor_poll"},"27":{"28":"function ask_on_shared_desk, function connector_counselor_requests, function connector_requests and 2 more","41":"policy \"shared read the essay chat\" on desk_requests"},"28":{"41":"policy \"shared read the essay chat\" on desk_requests"},"32":{"42":"function connector_piece, function connector_withdraw_suggestions"},"33":{"34":"column pieces.rating_stale","35":"function connector_set_piece_ratings","36":"function connector_piece_ratings, function connector_set_piece_ratings","41":"constraint desk_requests_kind_check"},"35":{"36":"function connector_set_piece_ratings"}}';
+  clash jsonb := '{"1":{"2":"function can_read_desk, function can_write_desk, function handle_new_user and 1 more","8":"policy \"add updates\" on piece_updates","9":"policy \"add updates\" on piece_updates","17":"function handle_new_user"},"2":{"3":"function check_suggestion_update","8":"function check_suggestion_update","9":"function can_suggest_desk, function create_share_link","17":"function handle_new_user","18":"function join_desk, function link_info","24":"function can_use_piece_topic","29":"function can_suggest_desk","42":"function check_suggestion_update, policy \"make suggestions\" on suggestions, policy \"withdraw own suggestions\" on suggestions"},"3":{"4":"function connector_add_suggestions","5":"function connector_add_suggestions, function connector_desk","8":"function check_suggestion_update","9":"function connector_add_suggestions, function connector_desk","15":"function connector_desk","20":"function connector_link","32":"function connector_piece","42":"function check_suggestion_update, function connector_piece","43":"function connector_piece"},"4":{"5":"function connector_add_suggestions","9":"function connector_add_suggestions, function connector_create_piece, function connector_write"},"5":{"9":"function connector_add_suggestions, function connector_delete_college, function connector_delete_piece and 4 more","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece"},"6":{"12":"function connector_requests","14":"function connector_strategy, function connector_update_academics","27":"function connector_requests","28":"function connector_requests"},"8":{"9":"function can_edit_text, policy \"add updates\" on piece_updates","29":"function can_edit_text","42":"function check_suggestion_update"},"9":{"10":"constraint desk_requests_kind_check, function connector_counselor_poll","11":"function connector_counselor_poll","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check, function connector_profile","15":"function connector_desk","16":"function connector_delete_college, function connector_delete_piece","20":"function connector_allow","25":"function connector_counselor_poll","26":"function connector_counselor_poll","28":"function connector_counselor_poll","29":"function can_edit_text, function can_suggest_desk","33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"10":{"11":"column connector_links.counselor_remove, function connector_counselor_poll, function connector_counselor_removed","12":"function connector_counselor_poll","14":"constraint desk_requests_kind_check","25":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","26":"function connector_counselor_poll, function connector_counselor_removed, function connector_draft_answer and 1 more","28":"function connector_counselor_poll","33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"11":{"12":"function connector_counselor_poll","25":"function connector_counselor_poll","26":"function connector_counselor_poll, function connector_counselor_removed","28":"function connector_counselor_poll"},"12":{"25":"function connector_counselor_poll","26":"function connector_counselor_poll","27":"function connector_requests","28":"function connector_counselor_poll, function connector_requests"},"14":{"33":"constraint desk_requests_kind_check","41":"constraint desk_requests_kind_check"},"15":{"38":"column colleges.submitted_at, function connector_submit_college"},"17":{"19":"trigger forget_unconfirmed_password"},"21":{"22":"function join_desk_by_name, function set_desk_sharing"},"25":{"26":"function connector_counselor_poll, function connector_draft_answer, function connector_finish_request","27":"function connector_counselor_requests","28":"function connector_counselor_poll, function connector_counselor_requests"},"26":{"28":"function connector_counselor_poll"},"27":{"28":"function ask_on_shared_desk, function connector_counselor_requests, function connector_requests and 2 more","41":"policy \"shared read the essay chat\" on desk_requests"},"28":{"41":"policy \"shared read the essay chat\" on desk_requests"},"32":{"42":"function connector_piece, function connector_withdraw_suggestions","43":"function connector_piece"},"33":{"34":"column pieces.rating_stale","35":"function connector_set_piece_ratings","36":"function connector_piece_ratings, function connector_set_piece_ratings","41":"constraint desk_requests_kind_check"},"35":{"36":"function connector_set_piece_ratings"},"42":{"43":"function connector_piece"}}';
   late boolean[] := '{}';
   blocked text;
   applied int := 0;
@@ -73,7 +73,8 @@ begin
     ('20261031000000' = any(marked)) or ('20261031000000' = any(cli)) or (exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pieces' and column_name = 'created_at' and column_default like '%clock_timestamp%')),
     ('20261101000000' = any(marked)) or ('20261101000000' = any(cli)) or (exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'connector_order_pieces')),
     ('20261102000000' = any(marked)) or ('20261102000000' = any(cli)) or (coalesce(position('suggest' in pg_get_constraintdef((select c.oid from pg_constraint c where c.conname = 'desk_requests_kind_check' and c.conrelid = to_regclass('public.desk_requests')))) > 0, false)),
-    ('20261103000000' = any(marked)) or ('20261103000000' = any(cli)) or (exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'connector_put_back_suggestions'))
+    ('20261103000000' = any(marked)) or ('20261103000000' = any(cli)) or (exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'connector_put_back_suggestions')),
+    ('20261104000000' = any(marked)) or ('20261104000000' = any(cli)) or (exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'connector_reply_to_suggestions'))
   ];
 
   for i in 1 .. array_length(names, 1) loop
@@ -4962,6 +4963,179 @@ $m20261103000000$;
     insert into average_app.migrations (version, name) values ('20261103000000', '20261103000000_decline_reasons');
     applied := applied + 1;
     raise notice 'Applied %', '20261103000000_decline_reasons' || case when late[42] then ' (it had been skipped)' else '' end;
+  end if;
+
+  if not have[43] then
+    execute $m20261104000000$
+-- Replies on a suggestion or comment, without resolving it.
+--
+-- Braxton's call (11/28/26): anyone who can suggest on a desk (the student, and people with
+-- suggest or edit access) can reply under a suggestion or comment waiting in the margin, or one
+-- declined with a reason, to talk it over without accepting or declining it. Replies are live
+-- for everyone who can read the desk; each author can delete their own. The connector reads them
+-- in read_piece and replies too (reply_to_suggestions). Replies go with their suggestion.
+
+create table if not exists public.suggestion_replies (
+  id            uuid primary key default gen_random_uuid(),
+  suggestion_id uuid not null references public.suggestions (id) on delete cascade,
+  -- The suggestion's piece, so a piece's replies can be read and followed live in one go.
+  piece_id      uuid not null references public.pieces (id) on delete cascade,
+  author_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  author_name   text not null default '' check (length(author_name) <= 80),
+  source        text not null default 'person' check (source in ('person', 'ai')),
+  body          text not null check (length(btrim(body)) > 0 and length(body) <= 2000),
+  created_at    timestamptz not null default now()
+);
+create index if not exists suggestion_replies_suggestion on public.suggestion_replies (suggestion_id, created_at);
+create index if not exists suggestion_replies_piece on public.suggestion_replies (piece_id);
+
+-- A reply goes on a suggestion of the piece it names, still in the margin: open, or declined with
+-- a reason. Its time is the server's.
+create or replace function public.check_suggestion_reply()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  s public.suggestions;
+begin
+  select * into s from public.suggestions where id = new.suggestion_id;
+  if not found or s.piece_id <> new.piece_id then
+    raise exception 'That suggestion isn''t on this piece.';
+  end if;
+  if not (s.status = 'open' or (s.status = 'declined' and s.decline_reason <> '')) then
+    raise exception 'That suggestion has been dealt with.';
+  end if;
+  new.created_at := now();
+  return new;
+end;
+$$;
+drop trigger if exists suggestion_replies_check on public.suggestion_replies;
+create trigger suggestion_replies_check
+  before insert on public.suggestion_replies
+  for each row execute function public.check_suggestion_reply();
+
+alter table public.suggestion_replies enable row level security;
+
+drop policy if exists "read replies" on public.suggestion_replies;
+create policy "read replies" on public.suggestion_replies
+  for select using (public.can_read_desk(public.piece_desk(piece_id)));
+drop policy if exists "reply to suggestions" on public.suggestion_replies;
+create policy "reply to suggestions" on public.suggestion_replies
+  for insert with check (
+    author_id = auth.uid() and source = 'person'
+    and public.can_suggest_desk(public.piece_desk(piece_id))
+  );
+-- The assistant's replies carry the student's id (source 'ai'): the student's delete leaves them.
+drop policy if exists "delete own replies" on public.suggestion_replies;
+create policy "delete own replies" on public.suggestion_replies
+  for delete using (author_id = auth.uid() and source = 'person');
+
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables
+                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'suggestion_replies') then
+    alter publication supabase_realtime add table public.suggestion_replies;
+  end if;
+end;
+$$;
+
+-- A suggestion's replies, oldest first, as read_piece shows them: who (the student, this
+-- assistant, or someone else by name) and what they said.
+create or replace function public.connector_suggestion_replies(s uuid, label text, owner uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'author', r.author_name, 'source', r.source, 'body', r.body,
+           'student', r.author_id = owner and r.source = 'person',
+           'mine', r.source = 'ai' and r.author_name = label) order by r.created_at), '[]'::jsonb)
+    from public.suggestion_replies r where r.suggestion_id = s;
+$$;
+revoke all on function public.connector_suggestion_replies(uuid, text, uuid) from public, anon, authenticated;
+
+-- read_piece: each waiting suggestion's replies too.
+create or replace function public.connector_piece(token text, piece uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  l public.connector_links := public.connector_link(token);
+  p public.pieces;
+  owner uuid;
+begin
+  select * into p from public.pieces where id = piece and desk_id = l.desk_id;
+  if not found then raise exception 'No piece with that id on this desk.'; end if;
+  select owner_id into owner from public.desks where id = l.desk_id;
+  return jsonb_build_object(
+    'id', p.id, 'title', p.title, 'prompt', p.prompt, 'status', p.status, 'notes', p.notes,
+    'limit_kind', p.limit_kind, 'limit_value', p.limit_value,
+    'doc_state', p.doc_state,
+    'updates', coalesce((select jsonb_agg(u."update" order by u.id) from public.piece_updates u where u.piece_id = p.id), '[]'::jsonb),
+    'college', (select jsonb_build_object('id', c.id, 'name', c.name, 'ai_policy', c.ai_policy,
+                                          'deadline', c.deadline, 'research', c.research)
+                  from public.colleges c where c.id = p.college_id),
+    'other_pieces', coalesce((
+      select jsonb_agg(jsonb_build_object('id', o.id, 'title', o.title, 'prompt', o.prompt,
+                                          'text', o.plain_text, 'status', o.status) order by o.sort, o.created_at)
+      from public.pieces o
+      where o.desk_id = l.desk_id and o.id <> p.id
+        and o.college_id is not distinct from p.college_id), '[]'::jsonb),
+    'open_suggestions', coalesce((
+      select jsonb_agg(jsonb_build_object('id', s.id, 'author', s.author_name, 'source', s.source, 'kind', s.kind,
+                                          'quote', s.quote, 'body', s.body, 'note', s.note,
+                                          'decline_reason', s.decline_reason, 'again_note', s.again_note,
+                                          'mine', s.source = 'ai' and s.author_name = l.label,
+                                          'replies', public.connector_suggestion_replies(s.id, l.label, owner)) order by s.created_at)
+      from public.suggestions s where s.piece_id = p.id and s.status = 'open'), '[]'::jsonb),
+    'declined_suggestions', coalesce((
+      select jsonb_agg(jsonb_build_object('id', s.id, 'author', s.author_name, 'source', s.source, 'kind', s.kind,
+                                          'quote', s.quote, 'body', s.body, 'note', s.note,
+                                          'decline_reason', s.decline_reason, 'again_note', s.again_note,
+                                          'mine', s.source = 'ai' and s.author_name = l.label,
+                                          'replies', public.connector_suggestion_replies(s.id, l.label, owner)) order by s.created_at)
+      from public.suggestions s where s.piece_id = p.id and s.status = 'declined' and s.decline_reason <> ''), '[]'::jsonb),
+    'student', (select jsonb_build_object('name', pr.display_name, 'about', pr.about)
+                  from public.desks d join public.profiles pr on pr.id = d.owner_id where d.id = l.desk_id)
+  );
+end;
+$$;
+
+-- Reply under suggestions and comments (anyone's) still in the margin. rows: [{id, body}].
+-- Returns how many replies went on; one whose suggestion was dealt with is skipped.
+create or replace function public.connector_reply_to_suggestions(token text, piece uuid, rows jsonb)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  l public.connector_links := public.connector_link(token);
+  owner uuid;
+  r jsonb;
+  n integer := 0;
+  k integer;
+begin
+  perform public.connector_allow(token, 'suggest');
+  if not exists (select 1 from public.pieces where id = piece and desk_id = l.desk_id) then
+    raise exception 'No piece with that id on this desk.';
+  end if;
+  if jsonb_typeof(rows) <> 'array' or jsonb_array_length(rows) = 0 or jsonb_array_length(rows) > 100 then
+    raise exception 'Reply to between 1 and 100 suggestions at a time.';
+  end if;
+  select owner_id into owner from public.desks where id = l.desk_id;
+  for r in select * from jsonb_array_elements(rows) loop
+    if length(btrim(coalesce(r ->> 'body', ''))) = 0 or length(r ->> 'body') > 2000 then
+      raise exception 'A reply needs text, at most 2000 characters.';
+    end if;
+    insert into public.suggestion_replies (suggestion_id, piece_id, author_id, author_name, source, body)
+    select s.id, s.piece_id, owner, l.label, 'ai', btrim(r ->> 'body')
+      from public.suggestions s
+     where s.id = (r ->> 'id')::uuid and s.piece_id = piece
+       and (s.status = 'open' or (s.status = 'declined' and s.decline_reason <> ''));
+    get diagnostics k = row_count;
+    n := n + k;
+  end loop;
+  return n;
+end;
+$$;
+revoke all on function public.connector_reply_to_suggestions(text, uuid, jsonb) from public;
+grant execute on function public.connector_reply_to_suggestions(text, uuid, jsonb) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+$m20261104000000$;
+    insert into average_app.migrations (version, name) values ('20261104000000', '20261104000000_suggestion_replies');
+    applied := applied + 1;
+    raise notice 'Applied %', '20261104000000_suggestion_replies' || case when late[43] then ' (it had been skipped)' else '' end;
   end if;
 
   if applied = 0 then
