@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { DeclinedNotice } from "@/components/declined-notice";
 import { DeskNav } from "@/components/desk-nav";
 import { requireDeskAccess } from "@/lib/supabase/server";
 
 /** A desk someone shared: its Board, Write and Strategy pages (the student's Profile, Counselor and Settings stay theirs). */
 export default async function SharedLayout(props: LayoutProps<"/shared/[deskId]">) {
   const { deskId } = await props.params;
-  const { desk, role, name } = await requireDeskAccess(deskId);
+  const { desk, role, name, userId } = await requireDeskAccess(deskId);
   const base = `/shared/${deskId}`;
   return (
     <div className="desk-shell flex min-h-screen flex-col">
@@ -25,6 +26,8 @@ export default async function SharedLayout(props: LayoutProps<"/shared/[deskId]"
         </span>
       </header>
       <div className="desk-page flex-1">{props.children}</div>
+      {/* Their suggestions the student declined and said why. */}
+      {(role === "suggest" || role === "edit") && <DeclinedNotice deskId={deskId} userId={userId} base={base} />}
     </div>
   );
 }

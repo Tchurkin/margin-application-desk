@@ -151,6 +151,11 @@ test("declined with a reason, it waits in the margin; the suggester puts it back
   await selectWords(mom, "cat");
   await mom.keyboard.type("dog");
   await expect(suggestions(page)).toHaveCount(1);
+  // Mom goes back to the Board, where she'll hear about it.
+  const piece = mom.url();
+  await mom.goto(piece.replace(/\/piece\/.*$/, ""));
+  const note = mom.getByTestId("declined-notice");
+  await expect(note).toHaveAttribute("data-ready", "true");
 
   // The student says why.
   await suggestions(page).getByRole("button", { name: "Decline" }).click();
@@ -160,6 +165,17 @@ test("declined with a reason, it waits in the margin; the suggester puts it back
   await expectEssay(page, "The cat sat.");
   await expect(page.locator(".sugg-ins")).toHaveCount(0);
   await expect(page.getByTestId("declined")).toContainText("You declined it: It was a cat, really.");
+
+  // A note on the Board tells Mom, and takes her to the piece; it's gone once she's there.
+  await expect(note).toContainText("The writer declined your suggestion on “Shared essay” and said why.", { timeout: 30_000 });
+  await note.getByRole("link", { name: "Open" }).click();
+  await expect(mom).toHaveURL(piece);
+  await expect(essay(mom)).toBeVisible();
+  await expect(note).toBeEmpty();
+  await mom.goBack();
+  await expect(mom.getByRole("heading", { name: "Board" })).toBeVisible();
+  await expect(note).toBeEmpty();
+  await mom.goForward();
 
   // Mom sees why, out of the text, and puts it back with a note.
   const waiting = mom.getByTestId("declined");
