@@ -24,7 +24,7 @@ import { countChars, countWords, limitState, type LimitKind } from "@/lib/domain
 import { HeldSelection, heldRange, heldSelectionKey } from "@/lib/editor/held-selection";
 import { Rewrites } from "@/lib/editor/rewrites";
 import { acceptInto, commentOn, DIRECT_EDIT, liveSelection, resolveSuggestion, suggestKey, suggestPlugin, type SuggestMode } from "@/lib/suggest/plugin";
-import { SuggestionStore, type Suggestion } from "@/lib/suggest/store";
+import { NOTE_MAX, SuggestionStore, type Suggestion } from "@/lib/suggest/store";
 import { SupabaseSuggestionBackend } from "@/lib/suggest/supabase-backend";
 import { REPLY_MAX, useReplies, type Reply } from "@/lib/suggest/replies";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -987,6 +987,7 @@ function NoteForm({
   submit,
   required,
   maxLength = 1000,
+  initial = "",
   onSubmit,
   onCancel,
 }: {
@@ -997,10 +998,12 @@ function NoteForm({
   /** Some words are needed (a reply); otherwise they're optional. */
   required?: boolean;
   maxLength?: number;
+  /** What's there already, to change. */
+  initial?: string;
   onSubmit: (text: string) => void;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
   return (
@@ -1281,8 +1284,8 @@ function SuggestionsPanel({
     () => store.declined(),
   );
   // A card asking for a few words: the student's reason for declining, the suggester's note on
-  // putting it back, or a reply from anyone.
-  const [asking, setAsking] = useState<{ id: string; what: "decline" | "again" | "reply" } | null>(null);
+  // putting it back, a reply from anyone, or a suggester saying why they suggest it.
+  const [asking, setAsking] = useState<{ id: string; what: "decline" | "again" | "reply" | "why" } | null>(null);
   const replies = useReplies(pieceId, useMemo(() => ({ id: me, name: myName }), [me, myName]));
   // Anyone who can suggest can reply, once the database has replies.
   const canReply = role !== "view" && replies.ready === true;
@@ -1527,6 +1530,36 @@ function SuggestionsPanel({
   /** Mine, as a person (the student's own in Suggesting mode, or a suggester's). */
   const mineAsPerson = (s: Suggestion) => s.source === "person" && s.author_id === me;
   const replying = (s: Suggestion) => asking?.id === s.id && asking.what === "reply";
+  // A change of mine, still open: I can say why I suggest it, beside it in the margin.
+  const canSayWhy = (s: Suggestion) => role !== "view" && mineAsPerson(s) && s.kind !== "comment" && s.status === "open";
+  const sayingWhy = (s: Suggestion) => asking?.id === s.id && asking.what === "why";
+  const whyButton = (s: Suggestion) =>
+    canSayWhy(s) && (
+      <button
+        type="button"
+        className="btn"
+        title={s.note ? "Change what you said about why you suggest it" : "Add a note on why you suggest it, shown beside it"}
+        onClick={() => setAsking({ id: s.id, what: "why" })}
+      >
+        {s.note ? "Edit why" : "Say why"}
+      </button>
+    );
+  const whyForm = (s: Suggestion) => (
+    <NoteForm
+      id={`why-${s.id}`}
+      label={`Why you suggest it (optional: ${role === "owner" ? "everyone on the desk" : "the writer"} sees it)`}
+      placeholder="Say why, so they know"
+      submit={s.note ? "Save" : "Add"}
+      initial={s.note ?? ""}
+      maxLength={NOTE_MAX}
+      onSubmit={(why) => {
+        store.setNote(s.id, why);
+        setAsking(null);
+        backToEssay();
+      }}
+      onCancel={() => setAsking(null)}
+    />
+  );
   const replyButton = (s: Suggestion) =>
     canReply && (
       <button
@@ -1794,6 +1827,8 @@ function SuggestionsPanel({
                 />
               ) : replying(s) ? (
                 replyForm(s)
+              ) : sayingWhy(s) ? (
+                whyForm(s)
               ) : (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {role === "owner" && (
@@ -1834,6 +1869,7 @@ function SuggestionsPanel({
                       Withdraw
                     </button>
                   )}
+                  {whyButton(s)}
                   {replyButton(s)}
                 </div>
               )}

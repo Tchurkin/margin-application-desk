@@ -68,11 +68,14 @@ export class SupabaseSuggestionBackend implements SuggestionBackend {
       created_at: s.created_at,
     };
     if (s.context) row.context = s.context;
-    // A reason (an assistant's), kept when one of its comments is put back.
-    if (s.note) row.note = s.note;
+    // Why it's suggested: the suggester's own words, or an assistant's kept when one of its
+    // comments is put back ("" when they take theirs away).
+    if (s.note !== undefined) row.note = s.note;
     let { error } = await this.supabase.from("suggestions").upsert(row, { onConflict: "id" });
-    if (missingColumn(error) && "context" in row) {
-      delete row.context;
+    // An older database: without the context (before 20260927), then without the note (20260925).
+    for (const col of ["context", "note"]) {
+      if (!missingColumn(error) || !(col in row)) continue;
+      delete row[col];
       ({ error } = await this.supabase.from("suggestions").upsert(row, { onConflict: "id" }));
     }
     // A check the database fails it on: its kind is newer than the database. Kept, and retried.

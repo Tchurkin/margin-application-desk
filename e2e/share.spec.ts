@@ -144,6 +144,32 @@ test("replace, delete and decline; the student's text only changes on accept", a
   await expect(suggestions(page)).toHaveCount(1);
 });
 
+test("a suggester says why they suggest a change, and changes it; the student sees it live, and it stays through a reload", async ({ page, browser }) => {
+  await studentWith(page, "why", "The cat sat.");
+  const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");
+  await openShared(mom, "Shared essay");
+  await selectWords(mom, "cat");
+  await mom.keyboard.type("dog");
+  await expect(suggestions(mom)).toHaveCount(1);
+
+  await suggestions(mom).getByRole("button", { name: "Say why" }).click();
+  await mom.getByLabel(/Why you suggest it/).fill("A dog fits the story.");
+  await suggestions(mom).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(suggestions(mom)).toContainText("Why: A dog fits the story.");
+  await expect(suggestions(page)).toContainText("Why: A dog fits the story.");
+
+  // Changed: what was there is ready to edit.
+  await suggestions(mom).getByRole("button", { name: "Edit why" }).click();
+  await expect(mom.getByLabel(/Why you suggest it/)).toHaveValue("A dog fits the story.");
+  await mom.getByLabel(/Why you suggest it/).fill("Dogs are louder.");
+  await suggestions(mom).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(suggestions(page)).toContainText("Why: Dogs are louder.");
+  // The student has no Say why on someone else's suggestion.
+  await expect(suggestions(page).getByRole("button", { name: "Say why" })).toHaveCount(0);
+  await page.reload();
+  await expect(suggestions(page)).toContainText("Why: Dogs are louder.");
+});
+
 test("someone the desk is shared with copies the whole essay with one button, without pending suggestions", async ({ page, browser }) => {
   await studentWith(page, "copy", "The cat sat.");
   await page.keyboard.press("Enter");

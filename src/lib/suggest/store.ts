@@ -41,6 +41,9 @@ export interface Suggestion {
 }
 
 /** Declined with a reason: out of the text, in the margin. */
+/** The longest note on why a suggestion was made. */
+export const NOTE_MAX = 1000;
+
 export const waitsDeclined = (s: Suggestion) => s.status === "declined" && !!s.decline_reason?.trim();
 
 export type BackendResult = "ok" | "retry" | "rejected";
@@ -198,6 +201,27 @@ export class SuggestionStore {
     const p: Pending = reason === undefined ? { op: "resolve", status } : { op: "resolve", status, reason };
     this.rows.set(id, applied(s, p));
     this.queue(id, p);
+  }
+
+  /**
+   * Say why I suggest one of mine (or change what I said; "" takes it away). Not a step of my
+   * suggesting's undo: undoing or redoing the typing keeps it.
+   */
+  setNote(id: string, note: string) {
+    const cur = this.rows.get(id);
+    if (!cur || cur.status !== "open") return;
+    const text = note.trim().slice(0, NOTE_MAX);
+    if ((cur.note ?? "") === text) return;
+    const next = { ...cur, note: text, version: cur.version + 1 };
+    this.rows.set(id, next);
+    for (const g of [...this.undoStack, ...this.redoStack]) {
+      for (const e of g.entries) {
+        if (e.id !== id) continue;
+        if (e.before) e.before = { ...e.before, note: text };
+        if (e.after) e.after = { ...e.after, note: text };
+      }
+    }
+    this.queue(id, { op: "put", row: next });
   }
 
   /** Put my declined suggestion back in the text, as it was, with a note on why ("" for none). */
@@ -417,6 +441,7 @@ function sameRow(a: Suggestion, b: Suggestion) {
     a.status === b.status &&
     (a.decline_reason ?? "") === (b.decline_reason ?? "") &&
     (a.again_note ?? "") === (b.again_note ?? "") &&
+    (a.note ?? "") === (b.note ?? "") &&
     a.body === b.body &&
     a.quote === b.quote &&
     a.anchor_from === b.anchor_from &&

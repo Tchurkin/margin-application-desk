@@ -312,4 +312,33 @@ describe("SuggestionStore", () => {
     expect(be.rows.has(s.id)).toBe(false);
     expect(mom.declined()).toHaveLength(0);
   });
+
+  it("the suggester says why, changes it or takes it away; undoing the typing keeps it, and the student sees it live", async () => {
+    let t = 0;
+    const be = new FakeBackend();
+    const mom = new SuggestionStore("p", be, new MemoryStorage(), "mom", { flushDelayMs: 0, now: () => t });
+    const student = new SuggestionStore("p", be, new MemoryStorage(), "student", { flushDelayMs: 0 });
+    be.onChange = (s) => student.applyRemote(s);
+    await mom.start();
+    await student.start();
+    const s = sugg({ body: "dog" });
+    mom.put(s);
+    t += 5000;
+    mom.setNote(s.id, "  A dog fits the story.  ");
+    await mom.flush();
+    expect(be.rows.get(s.id)?.note).toBe("A dog fits the story.");
+    expect(student.get(s.id)?.note).toBe("A dog fits the story.");
+    // Not a step of the typing's undo: undo takes the suggestion away, redo brings it back with it.
+    expect(mom.undo()).toBe(true);
+    expect(mom.redo()).toBe(true);
+    await mom.flush();
+    expect(be.rows.get(s.id)?.note).toBe("A dog fits the story.");
+    mom.put({ ...mom.get(s.id)!, body: "dogs" });
+    await mom.flush();
+    expect(be.rows.get(s.id)).toMatchObject({ body: "dogs", note: "A dog fits the story." });
+    mom.setNote(s.id, "");
+    await mom.flush();
+    expect(be.rows.get(s.id)?.note).toBe("");
+    expect(student.get(s.id)?.note).toBe("");
+  });
 });
