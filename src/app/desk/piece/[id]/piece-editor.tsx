@@ -27,6 +27,7 @@ import { acceptInto, commentOn, DIRECT_EDIT, liveSelection, resolveSuggestion, s
 import { NOTE_MAX, SuggestionStore, type Suggestion } from "@/lib/suggest/store";
 import { SupabaseSuggestionBackend } from "@/lib/suggest/supabase-backend";
 import { REPLY_MAX, useReplies, type Reply } from "@/lib/suggest/replies";
+import { copyRich } from "@/lib/write/clipboard";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { safeLocalStorage, tabClientId } from "@/lib/sync/client-id";
 import { PieceSync, type SyncStatus } from "@/lib/sync/piece-sync";
@@ -72,34 +73,7 @@ function CopyEssay({ editor, empty }: { editor: Editor; empty: boolean }) {
     const t = setTimeout(() => setSaid(""), 3000);
     return () => clearTimeout(t);
   }, [said]);
-  const copy = async () => {
-    const text = textOf(editor);
-    try {
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/plain": new Blob([text], { type: "text/plain" }),
-            "text/html": new Blob([editor.getHTML()], { type: "text/html" }),
-          }),
-        ]);
-      } else {
-        await navigator.clipboard.writeText(text);
-      }
-      setSaid("copied");
-    } catch {
-      // No clipboard access (an older browser, or permission refused): the old way.
-      const box = document.createElement("textarea");
-      box.value = text;
-      box.setAttribute("readonly", "");
-      box.style.position = "fixed";
-      box.style.opacity = "0";
-      document.body.appendChild(box);
-      box.select();
-      const ok = document.execCommand("copy");
-      box.remove();
-      setSaid(ok ? "copied" : "failed");
-    }
-  };
+  const copy = async () => setSaid((await copyRich({ text: textOf(editor), html: editor.getHTML() })) ? "copied" : "failed");
   return (
     <>
       <button type="button" className="btn px-2 py-0.5 text-xs" disabled={empty} onClick={() => void copy()} data-testid="copy-essay">

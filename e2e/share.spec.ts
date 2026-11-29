@@ -170,6 +170,47 @@ test("a suggester says why they suggest a change, and changes it; the student se
   await expect(suggestions(page)).toContainText("Why: Dogs are louder.");
 });
 
+test("Copy all puts every prompt and answer of a college on the clipboard, from the board and the college page", async ({ page, browser, context }) => {
+  await signUp(page, "copyall");
+  const college = await addCollege(page, "Share College");
+  await page.getByLabel("New piece").fill("Why us");
+  await page.locator("form", { hasText: "New piece" }).getByLabel("Limit", { exact: true }).fill("250");
+  await page.getByLabel("Prompt").fill("Why this college?");
+  await page.getByRole("button", { name: "Add piece" }).click();
+  await expect(essay(page)).toBeVisible();
+  await essay(page).click();
+  await page.keyboard.insertText("The cat sat.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("It purred.");
+  await waitSaved(page);
+  await page.goto(`/desk/college/${college}`);
+  await addPiece(page, "Short answer");
+
+  const mom = await join(browser, await makeLink(page, { role: "suggest" }), "Mom");
+  await mom.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // Her suggestion isn't in what's copied.
+  await openShared(mom, "Why us");
+  await selectWords(mom, "cat");
+  await mom.keyboard.type("dog");
+  await expect(suggestions(mom)).toHaveCount(1);
+  await mom.goto(mom.url().replace(/\/piece\/.*/, ""));
+  await mom.getByRole("button", { name: "Copy all of Share College's prompts and answers" }).click();
+  await expect(mom.getByTestId("copy-school")).toHaveText("Copied");
+  const copied = await mom.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain(
+    ["Share College", "", "---", "", "Why us", "Prompt: Why this college?", "Limit: 250 words", "", "The cat sat.", "It purred."].join("\n"),
+  );
+  expect(copied).toContain(["---", "", "Short answer", "", "(Not written yet)"].join("\n"));
+  expect(copied).not.toContain("dog");
+
+  // The student has it on the college's page too.
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/desk/college/${college}`);
+  await page.getByRole("button", { name: /^Copy all/ }).click();
+  await expect(page.getByTestId("copy-school")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(["Why us", "Prompt: Why this college?"].join("\n"));
+});
+
 test("someone the desk is shared with copies the whole essay with one button, without pending suggestions", async ({ page, browser }) => {
   await studentWith(page, "copy", "The cat sat.");
   await page.keyboard.press("Enter");

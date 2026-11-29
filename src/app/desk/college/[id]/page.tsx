@@ -4,6 +4,7 @@ import { DueTag } from "@/components/board/due-tag";
 import { StrategySummary } from "@/components/board/strategy-summary";
 import { CollegeFields } from "@/components/college-form";
 import { ConfirmButton } from "@/components/confirm-button";
+import { CopySchool } from "@/components/copy-school";
 import { FormattedTextarea } from "@/components/formatted-textarea";
 import { StatusPill } from "@/components/status-pill";
 import { PIECE_SUMMARY_COLS, todayISO, type CollegeRow, type PieceRow } from "@/lib/data/queries";
@@ -38,7 +39,10 @@ export default async function CollegePage(props: PageProps<"/desk/college/[id]">
       <StrategySummary college={college} entry={matchCollege(college.name, college.scorecard_id)} strategyHref="/desk/strategy" />
 
       <section className="mb-10">
-        <h2 className="mb-3 font-serif text-xl">Pieces of writing</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif text-xl">Pieces of writing</h2>
+          <CopySchool name={college.name} pieceIds={list.map((p) => p.id)} />
+        </div>
         {list.length === 0 ? (
           <p className="mb-4 text-sm text-muted">No pieces yet. Add each essay and short answer this college asks for.</p>
         ) : (

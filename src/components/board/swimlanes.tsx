@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { CopySchool } from "@/components/copy-school";
 import { LocalDay } from "@/components/local-day";
 import { DueTag } from "@/components/progress/due-cell";
 import { StageSlider } from "@/components/progress/stage-slider";
@@ -203,6 +204,7 @@ function Swimlane({ lane, folded, onFold, ctx }: { lane: Lane; folded: boolean; 
           {college && <LetterRow collegeId={college.id} collegeName={lane.name} needsLetters={college.needs_letters} actions={ctx.letters} />}
           {folded && <StatusStrip pieces={lane.pieces} colorBy={ctx.colorBy} />}
         </div>
+        {college && <CopySchool name={lane.name} pieceIds={lane.pieces.map((p) => p.id)} className="mt-0.5 shrink-0" />}
         {college && ctx.canWrite && (
           <button
             type="button"
